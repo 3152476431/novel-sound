@@ -497,6 +497,90 @@ class LibraryStore implements ReaderStore {
     });
   }
 
+  /// Merges reading statistics commutatively by taking `max(local, incoming)`
+  /// per `(bookId, dayKey)`. Returns count of added or increased day entries.
+  Future<int> mergeReadTimeBackup({
+    required Map<String, Map<String, double>> days,
+    Map<String, String> kinds = const {},
+  }) {
+    final guard = ReadingDataWriteGuard(this);
+    return _serializeResult(() async {
+      if (!guard.canWriteReadTime) throw StateError('阅读统计已清理，请重新导入');
+      var updatedDays = 0;
+      for (final entry in days.entries) {
+        final id = entry.key;
+        if (id.isEmpty || id.startsWith('local_')) continue;
+        final current = _readTimeStorage(_readTimeBox.get(id));
+        final saved = _readTimeRecord(current);
+        var changed = false;
+        for (final day in entry.value.entries) {
+          final incoming = day.value;
+          if (!incoming.isFinite || incoming <= 0) continue;
+          final existing = saved[day.key] ?? 0;
+          if (incoming > existing) {
+            current[day.key] = incoming;
+            changed = true;
+            updatedDays++;
+          }
+        }
+        final kind = kinds[id];
+        if (kind != null && kind.isNotEmpty && current[_kindKey] == null) {
+          current[_kindKey] = kind;
+          changed = true;
+        }
+        if (changed) {
+          await _readTimeBox.put(id, current);
+        }
+      }
+      if (updatedDays > 0) {
+        await _trimReadTimeIdentities();
+        await _readTimeBox.flush();
+      }
+      return updatedDays;
+    });
+  }
+
+  /// Replaces history, watched episodes, and reading statistics from a local
+  /// pre-restore/pre-sync rollback snapshot.
+  Future<void> replaceAllForRollback({
+    required List<Map<String, dynamic>> history,
+    required Map<String, Map<String, int>> watched,
+    required Map<String, Map<String, double>> readTimeDays,
+    required Map<String, String> readTimeKinds,
+  }) => _serializeResult(() async {
+    await _histBox.clear();
+    for (final entry in history) {
+      final kind = entry['kind']?.toString() ?? 'book';
+      final contentId = (entry['contentId'] ?? entry['id'])?.toString() ?? '';
+      if (contentId.isEmpty) continue;
+      final source = historySource(entry);
+      final key = historyStorageKeyFor(contentId, kind, source: source);
+      await _histBox.put(key, {
+        ...entry,
+        'id': key,
+        'source': source,
+        if (key != contentId) 'contentId': contentId,
+      });
+    }
+    _localHistoryCount = null;
+    await _watchedBox.clear();
+    for (final entry in watched.entries) {
+      await _watchedBox.put(entry.key, Map<String, int>.from(entry.value));
+    }
+    await _readTimeBox.clear();
+    for (final entry in readTimeDays.entries) {
+      if (entry.value.isNotEmpty) {
+        final record = <String, dynamic>{...entry.value};
+        final kind = readTimeKinds[entry.key];
+        if (kind != null && kind.isNotEmpty) record[_kindKey] = kind;
+        await _readTimeBox.put(entry.key, record);
+      }
+    }
+    await _histBox.flush();
+    await _watchedBox.flush();
+    await _readTimeBox.flush();
+  });
+
   static Map<String, int> _watchedRecord(dynamic raw) {
     if (raw is List) return {for (final id in raw) id.toString(): 0};
     if (raw is! Map) return {};

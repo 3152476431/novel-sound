@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import '../services/shelf_group_store.dart';
 import '../services/shelf_store.dart';
+import 'backup_extras.dart';
 import 'media_item.dart';
 import 'reader_marks_backup.dart';
 import 'shelf_identity.dart';
@@ -37,6 +38,10 @@ class LibraryBackup {
   /// builds simply ignore the field.
   final Map<String, dynamic> groups;
   final ReaderMarksBackup? readingMarks;
+  final ReadingStatsBackup? readingStats;
+  final TextReplacementsBackup? textReplacements;
+  final ThemeBackup? themes;
+  final PortableSettingsBackup? settings;
 
   LibraryBackup._({
     required this.createdAt,
@@ -47,6 +52,10 @@ class LibraryBackup {
     this.aiData,
     this.groups = const {},
     this.readingMarks,
+    this.readingStats,
+    this.textReplacements,
+    this.themes,
+    this.settings,
   });
 
   int get episodeCount =>
@@ -75,6 +84,10 @@ class LibraryBackup {
     String? aiData,
     Map<String, dynamic> groups = const {},
     ReaderMarksBackup? readingMarks,
+    ReadingStatsBackup? readingStats,
+    TextReplacementsBackup? textReplacements,
+    ThemeBackup? themes,
+    PortableSettingsBackup? settings,
   }) {
     var excluded = 0;
     bool include(String id) {
@@ -134,6 +147,12 @@ class LibraryBackup {
       if (portableGroups.isNotEmpty) 'groups': portableGroups,
       if (readingMarks != null && !readingMarks.isEmpty)
         'readingMarks': readingMarks.toJson(),
+      if (readingStats != null && !readingStats.isEmpty)
+        'readingStats': readingStats.toJson(),
+      if (textReplacements != null && !textReplacements.isEmpty)
+        'textReplacements': textReplacements.toJson(),
+      if (themes != null && !themes.isEmpty) 'themes': themes.toJson(),
+      if (settings != null && !settings.isEmpty) 'settings': settings.toJson(),
       'ai': ?aiData,
     });
   }
@@ -318,7 +337,38 @@ class LibraryBackup {
       readingMarks: raw['readingMarks'] == null
           ? null
           : ReaderMarksBackup.fromJson(raw['readingMarks']),
+      readingStats: _readingStats(raw['readingStats']),
+      textReplacements: _textReplacements(raw['textReplacements']),
+      themes: _themes(raw['themes']),
+      settings: _settings(raw['settings']),
     );
+  }
+
+  static ReadingStatsBackup? _readingStats(dynamic value) {
+    if (value == null) return null;
+    final parsed = ReadingStatsBackup.fromJson(value);
+    return parsed.isEmpty ? null : parsed;
+  }
+
+  static TextReplacementsBackup? _textReplacements(dynamic value) {
+    if (value == null) return null;
+    final parsed = TextReplacementsBackup.fromJson(value);
+    return parsed.isEmpty ? null : parsed;
+  }
+
+  static ThemeBackup? _themes(dynamic value) {
+    if (value == null) return null;
+    final parsed = ThemeBackup.fromJson(value);
+    return parsed.isEmpty ? null : parsed;
+  }
+
+  static PortableSettingsBackup? _settings(dynamic value) {
+    if (value == null) return null;
+    final parsed = PortableSettingsBackup.fromJson(
+      value,
+      allowlist: portableSettingsAllowlist,
+    );
+    return parsed.isEmpty ? null : parsed;
   }
 
   Map<String, dynamic> toJson() {
@@ -341,6 +391,22 @@ class LibraryBackup {
     final marks = readingMarks;
     if (marks != null && !marks.isEmpty) {
       payload['readingMarks'] = marks.toJson();
+    }
+    final stats = readingStats;
+    if (stats != null && !stats.isEmpty) {
+      payload['readingStats'] = stats.toJson();
+    }
+    final replacements = textReplacements;
+    if (replacements != null && !replacements.isEmpty) {
+      payload['textReplacements'] = replacements.toJson();
+    }
+    final themeData = themes;
+    if (themeData != null && !themeData.isEmpty) {
+      payload['themes'] = themeData.toJson();
+    }
+    final settingsData = settings;
+    if (settingsData != null && !settingsData.isEmpty) {
+      payload['settings'] = settingsData.toJson();
     }
     if (aiData != null) payload['ai'] = aiData;
     return payload;
