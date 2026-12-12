@@ -1069,7 +1069,7 @@ Future<void> _mountTurnPreview(
   _sizeView(tester, const Size(390, 844));
   await tester.pumpWidget(
     MaterialApp(
-      theme: ThemeData(extensions: [if (colors != null) colors]),
+      theme: ThemeData(extensions: [?colors]),
       builder: (context, child) => MediaQuery(
         data: MediaQuery.of(context).copyWith(
           disableAnimations: disableAnimations,
