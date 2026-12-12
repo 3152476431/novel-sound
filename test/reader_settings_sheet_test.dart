@@ -11,6 +11,7 @@ import 'package:fqapp/pages/reader_page.dart';
 import 'package:fqapp/services/app_theme_style.dart';
 import 'package:fqapp/services/app_theme.dart';
 import 'package:fqapp/services/reader_device.dart';
+import 'package:fqapp/services/reader_config_values.dart';
 import 'package:fqapp/services/reader_preferences.dart';
 import 'package:fqapp/services/theme_package.dart';
 import 'package:fqapp/widgets/app_ui/app_ui_scope.dart';
@@ -280,6 +281,45 @@ void main() {
   });
 
   group('手动翻页预览', () {
+    testWidgets(
+      'bundled texture preview resolves asset and ignores saved image veil',
+      (tester) async {
+        await _mountTurnPreview(
+          tester,
+          value: const ReaderPreferences(
+            pageTurnStyle: ReaderPageTurnStyle.none,
+            useCustomImage: false,
+            customImageOverlayOpacity: .8,
+            style: ReaderConfigValues({
+              'bgType': 1,
+              'bgStr': '暖色渐变.png',
+              'bgAlpha': 35,
+            }),
+          ),
+        );
+        await tester.tap(
+          find.byKey(const ValueKey('reader-turn-preview-open')),
+        );
+        await tester.pumpAndSettle();
+        final background = tester.widget<ReaderCustomBackground>(
+          find.byType(ReaderCustomBackground),
+        );
+        expect(background.isAsset, isTrue);
+        expect(background.path, 'assets/reader/backgrounds/暖色渐变.webp');
+        expect(background.overlayOpacity, 0);
+        final opacity = tester.widget<Opacity>(
+          find
+              .ancestor(
+                of: find.byType(ReaderCustomBackground),
+                matching: find.byType(Opacity),
+              )
+              .first,
+        );
+        expect(opacity.opacity, .35);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
     for (final preset in [ReaderThemePreset.light, ReaderThemePreset.eink]) {
       testWidgets(
         'theme package overrides ${preset.name} sample and local image',

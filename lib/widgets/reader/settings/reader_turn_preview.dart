@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../services/app_theme.dart';
+import '../../../services/reader_background_textures.dart';
 import '../../../services/reader_preferences.dart';
 import '../../../services/theme_package.dart';
 import '../reader_custom_background.dart';
@@ -169,7 +170,7 @@ class _ManualTurnPreviewState extends State<_ManualTurnPreview>
         widget.backgroundColor ?? widget.value.effectiveBackgroundColor;
     final text = widget.textColor ?? widget.value.effectiveTextColor;
     final fallback = widget.value.themePreset.backgroundColor;
-    final paperColor = background.a == 0 ? fallback : background;
+    final paperColor = Color.alphaBlend(background, fallback);
     Widget sample(bool second) => _TurnSamplePage(
       value: widget.value,
       second: second,
@@ -355,51 +356,61 @@ class _TurnSamplePage extends StatelessWidget {
   final String? fontFamily;
 
   @override
-  Widget build(BuildContext context) => Stack(
-    fit: StackFit.expand,
-    children: [
-      ColoredBox(color: backgroundColor),
-      if (showImage && value.activeBackgroundPath.isNotEmpty)
-        Opacity(
-          opacity: value.backgroundImageAlpha,
-          child: ReaderCustomBackground(
-            path: value.activeBackgroundPath,
-            fallbackColor: backgroundColor,
-            overlayMode: value.customImageOverlayMode,
-            overlayOpacity: value.customImageOverlayOpacity,
-            lightText: value.customImageLightText,
-            onError: () {},
-          ),
-        ),
-      Padding(
-        padding: const EdgeInsets.all(18),
-        child: SingleChildScrollView(
-          physics: const NeverScrollableScrollPhysics(),
-          child: DefaultTextStyle(
-            style: TextStyle(
-              color: textColor,
-              fontFamily: value.builtinSerifFont ? 'Home Serif' : fontFamily,
-              fontSize: 16,
-              height: 1.6,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  second ? '第二页 · 风从纸页间来' : '第一页 · 风从纸页间来',
-                  style: const TextStyle(fontWeight: FontWeight.w600),
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  second
-                      ? '窗外的风轻轻吹过，下一页的故事已在眼前。沿着清晰的文字，继续走向远方。'
-                      : '午后的光落在书页上，字里行间藏着山川与远方。轻轻翻过这一页，让故事继续。',
-                ),
-              ],
+  Widget build(BuildContext context) {
+    final isTexture = value.activeBackgroundType == 1;
+    final rawPath = value.activeBackgroundPath;
+    final imagePath = isTexture
+        ? (ReaderBackgroundTextures.resolveAssetPath(rawPath) ?? '')
+        : rawPath;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        ColoredBox(color: backgroundColor),
+        if (showImage && imagePath.isNotEmpty)
+          Opacity(
+            opacity: value.backgroundImageAlpha,
+            child: ReaderCustomBackground(
+              path: imagePath,
+              isAsset: isTexture,
+              fallbackColor: backgroundColor,
+              overlayMode: value.customImageOverlayMode,
+              overlayOpacity: value.useCustomImage
+                  ? value.customImageOverlayOpacity
+                  : 0,
+              lightText: value.customImageLightText,
+              onError: () {},
             ),
           ),
+        Padding(
+          padding: const EdgeInsets.all(18),
+          child: SingleChildScrollView(
+            physics: const NeverScrollableScrollPhysics(),
+            child: DefaultTextStyle(
+              style: TextStyle(
+                color: textColor,
+                fontFamily: value.builtinSerifFont ? 'Home Serif' : fontFamily,
+                fontSize: 16,
+                height: 1.6,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    second ? '第二页 · 风从纸页间来' : '第一页 · 风从纸页间来',
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    second
+                        ? '窗外的风轻轻吹过，下一页的故事已在眼前。沿着清晰的文字，继续走向远方。'
+                        : '午后的光落在书页上，字里行间藏着山川与远方。轻轻翻过这一页，让故事继续。',
+                  ),
+                ],
+              ),
+            ),
+          ),
         ),
-      ),
-    ],
-  );
+      ],
+    );
+  }
 }
