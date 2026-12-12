@@ -1,15 +1,9 @@
-import 'dart:io';
-
 import 'package:file_selector/file_selector.dart';
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
 
 import '../services/plugin_manager.dart';
 import 'plugin_discover_page.dart';
 import 'plugin_novel_pages.dart';
-import 'plugin_store_page.dart';
 
 class PluginManagerPage extends StatefulWidget {
   const PluginManagerPage({super.key});
@@ -19,8 +13,6 @@ class PluginManagerPage extends StatefulWidget {
 }
 
 class _PluginManagerPageState extends State<PluginManagerPage> {
-  static const _bundledSampleAsset = 'assets/plugins/short_drama_discover.zip';
-
   final _manager = PluginManager.instance;
   String? _statusMessage;
 
@@ -48,22 +40,20 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
     await _inspectAndConfirmInstall(file.path);
   }
 
-  Future<void> _importBundledSample() async {
+  Future<void> _restoreDefaultPlugins() async {
     try {
-      final bytes = await rootBundle.load(_bundledSampleAsset);
-      final tempDir = await getTemporaryDirectory();
-      final tempFile = File(p.join(tempDir.path, 'short_drama_discover.zip'));
-      await tempFile.writeAsBytes(
-        bytes.buffer.asUint8List(bytes.offsetInBytes, bytes.lengthInBytes),
-        flush: true,
-      );
+      final restored = await _manager.restoreDefaultPlugins();
       if (!mounted) return;
-      await _inspectAndConfirmInstall(tempFile.path);
+      setState(() {
+        _statusMessage = restored.isEmpty
+            ? '所有默认官方插件均已安装'
+            : '已恢复 ${restored.length} 个默认官方插件：${restored.map((e) => e.name).join('、')}';
+      });
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(SnackBar(content: Text('读取内置示例插件失败：$e')));
+      ).showSnackBar(SnackBar(content: Text('恢复默认插件失败：$e')));
     }
   }
 
@@ -81,21 +71,65 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
     }
 
     if (!mounted) return;
+    final existing = _manager.findById(inspection.id);
+    final isUpgrade = existing != null;
+    final publisherChanged =
+        existing != null && existing.publisher != inspection.publisher;
+
+    final dialogTitle = isUpgrade
+        ? (inspection.isOfficial ? '覆盖升级官方书源插件' : '覆盖升级第三方插件警告')
+        : (inspection.isOfficial ? '安装官方书源插件' : '安装第三方书源插件警告');
+
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text(inspection.isOfficial ? '安装官方书源插件' : '安装第三方书源插件警告'),
+        title: Text(dialogTitle),
         content: SingleChildScrollView(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text('${inspection.name}  v${inspection.version}'),
+              Text(
+                isUpgrade
+                    ? '${inspection.name}  v${existing.version} → v${inspection.version}'
+                    : '${inspection.name}  v${inspection.version}',
+              ),
               const SizedBox(height: 4),
               Text(
                 'ID：${inspection.id}\n作者：${inspection.author}\n出品标识：${inspection.isOfficial ? "官方出品" : "第三方插件（非官方签名）"}',
                 style: Theme.of(ctx).textTheme.bodySmall,
               ),
+              if (isUpgrade) ...[
+                const SizedBox(height: 10),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: Colors.blue.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: const Text(
+                    '将覆盖更新插件包，保留现有隔离私有存储、启用状态与书源设置。',
+                    style: TextStyle(fontSize: 12),
+                  ),
+                ),
+              ],
+              if (publisherChanged) ...[
+                const SizedBox(height: 10),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: Colors.red.withValues(alpha: 0.12),
+                    border: Border.all(color: Colors.red),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    '注意：发布者标识变更（${existing.publisher} → ${inspection.publisher}），新版本将启用独立的隔离存储命名空间。',
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                ),
+              ],
               const SizedBox(height: 12),
               if (!inspection.isOfficial)
                 Container(
@@ -144,7 +178,7 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
           ),
           FilledButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('已知晓风险，确认安装'),
+            child: Text(isUpgrade ? '确认覆盖升级' : '已知晓风险，确认安装'),
           ),
         ],
       ),
@@ -155,7 +189,9 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
       final installed = await _manager.installZip(zipPath);
       if (!mounted) return;
       setState(
-        () => _statusMessage = '已安装并启用：${installed.name} v${installed.version}',
+        () => _statusMessage = isUpgrade
+            ? '已覆盖升级：${installed.name} v${existing.version} → v${installed.version}（数据与设置已保留）'
+            : '已安装并启用：${installed.name} v${installed.version}',
       );
     } catch (e) {
       if (!mounted) return;
@@ -174,7 +210,7 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
         content: SizedBox(
           width: double.maxFinite,
           child: logs.isEmpty
-              ? const Text('暂无日志（调用一次发现页后会记录）')
+              ? const Text('暂无日志（调用一次插件后会记录）')
               : SingleChildScrollView(
                   child: Text(
                     logs.join('\n'),
@@ -239,16 +275,9 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
         title: const Text('书源插件'),
         actions: [
           TextButton.icon(
-            onPressed: () {
-              Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) =>
-                      PluginStorePage(onInstallZip: _inspectAndConfirmInstall),
-                ),
-              );
-            },
-            icon: const Icon(Icons.storefront),
-            label: const Text('插件商店'),
+            onPressed: _restoreDefaultPlugins,
+            icon: const Icon(Icons.restore),
+            label: const Text('恢复默认'),
           ),
           TextButton.icon(
             onPressed: _pickAndImportZip,
@@ -278,14 +307,14 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           const Text(
-                            '尚未安装书源插件\n点击右上角「导入 ZIP」选择本地插件包，或一键体验内置示例',
+                            '尚未安装书源插件\n点击「恢复默认官方插件」重新安装内置书源，或点击右上角「导入 ZIP」手动安装或覆盖升级插件包',
                             textAlign: TextAlign.center,
                           ),
                           const SizedBox(height: 16),
                           FilledButton.tonalIcon(
-                            onPressed: _importBundledSample,
-                            icon: const Icon(Icons.extension),
-                            label: const Text('安装内置示例插件'),
+                            onPressed: _restoreDefaultPlugins,
+                            icon: const Icon(Icons.restore),
+                            label: const Text('恢复默认官方插件'),
                           ),
                         ],
                       ),
@@ -314,7 +343,11 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
                                     ),
                                   ),
                                   Chip(
-                                    label: Text(item.publisherTrustLabel),
+                                    label: Text(
+                                      item.isBuiltIn
+                                          ? '内置官方'
+                                          : item.publisherTrustLabel,
+                                    ),
                                     visualDensity: VisualDensity.compact,
                                   ),
                                   Switch(
