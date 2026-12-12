@@ -139,25 +139,28 @@ extension _ReaderPagePreferences on _ReaderPageState {
     );
   }
 
-  /// 原生层（MainActivity.dispatchKeyEvent）拦截到音量键后回调：仅在阅读页
-  /// 当前路由、未显示控制栏、已开启音量键翻页、且为分页模式时翻页。
+  /// 原生层（MainActivity.dispatchKeyEvent）拦截到音量键或自定义翻页键后回调：
+  /// 仅在阅读页当前路由、未显示控制栏、已开启音量键或自定义键码翻页时触发；
+  /// 分页模式与滚动模式均支持。
   void _onVolumeKey(int direction) {
     if (!mounted ||
         !_routeCurrent ||
         _controlsVisible ||
         !(_preferences.volumeKeyTurn ||
             _menuSettings.strings('prevKeyCodes').isNotEmpty ||
-            _menuSettings.strings('nextKeyCodes').isNotEmpty) ||
-        !_paged) {
+            _menuSettings.strings('nextKeyCodes').isNotEmpty)) {
       return;
     }
+    _closeSelectionBar(clearSelection: true);
+    _clearLocationHighlight();
     _takeOverListening();
     _pauseAutoTurn();
     unawaited(_turnPage(direction));
   }
 
-  /// 根据当前状态同步原生是否拦截音量键：仅当阅读页是当前路由、未显示控制栏、
-  /// 已开启音量键翻页、且为分页模式时启用。其余情况放行系统音量。
+  /// 根据当前状态同步原生是否拦截音量键：当阅读页是当前路由、未显示控制栏、
+  /// 且开启音量键或自定义键码翻页时启用（分页与滚动模式均生效）。
+  /// 其余情况放行系统音量。
   void _syncVolumeKeyEnabled() {
     unawaited(
       VolumeKeyService.instance.setEnabled(
@@ -165,8 +168,7 @@ extension _ReaderPagePreferences on _ReaderPageState {
             (_preferences.volumeKeyTurn ||
                 _menuSettings.strings('prevKeyCodes').isNotEmpty ||
                 _menuSettings.strings('nextKeyCodes').isNotEmpty) &&
-            !_controlsVisible &&
-            _paged,
+            !_controlsVisible,
         volumeKeys: _preferences.volumeKeyTurn,
         longPress: _menuSettings.flag('keyPageOnLongPress'),
         previousKeys: _menuSettings

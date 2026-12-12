@@ -103,7 +103,6 @@ class ReaderMenuSettings {
       'ai_purify',
       'scene_illustration',
       'character_card',
-      'dictionary',
       'browser',
       'share',
       'edit',
@@ -119,7 +118,6 @@ class ReaderMenuSettings {
     'nextKeyCodes': <String>[],
     'pageTouchSlop': 0,
     'pageTouchClick': 0,
-    'autoChangeSource': true,
     'clickImgWay': '0',
     'readThemeMode.v1': 'day',
     'keep_light': '0',
@@ -280,8 +278,25 @@ class ReaderMenuSettings {
   factory ReaderMenuSettings.fromJson(Object? raw) => ReaderMenuSettings(
     config: ReaderConfigValues(
       defaults,
-    ).update(ReaderConfigValues.fromJson(raw).values),
+    ).update(_sanitizeLegacy(ReaderConfigValues.fromJson(raw).values)),
   );
+
+  static Map<String, dynamic> _sanitizeLegacy(Map<String, dynamic> raw) {
+    if (raw.isEmpty) return raw;
+    final cleaned = Map<String, dynamic>.from(raw)..remove('autoChangeSource');
+    for (final listKey in const [
+      'textSelectionActionOrder',
+      'textSelectionDisabledActions',
+    ]) {
+      final value = cleaned[listKey];
+      if (value is List) {
+        cleaned[listKey] = value
+            .where((item) => item is String && item != 'dictionary')
+            .toList();
+      }
+    }
+    return cleaned;
+  }
 
   static Future<ReaderMenuSettings> load() async {
     final preferences = await SharedPreferences.getInstance();

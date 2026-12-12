@@ -18,7 +18,13 @@ extension _DetailPageClassic on _DetailPageState {
         key: const Key('detail_classic_page'),
         backgroundColor: palette.canvas,
         appBar: _classicAppBar(context, palette),
-        body: _classicPhoneBody(context, palette),
+        body: ThemeBackdrop(
+          child: ThemeContainerSurface(
+            slot: 'detail',
+            surfaceColor: palette.canvas,
+            child: _classicPhoneBody(context, palette),
+          ),
+        ),
         bottomNavigationBar: ClassicDetailReadBar(
           label: _readBarLabel,
           opening: _opening,

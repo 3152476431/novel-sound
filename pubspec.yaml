@@ -112,6 +112,7 @@ flutter:
 
   assets:
     - assets/plugins/
+    - assets/reader/backgrounds/
     - assets/reader/chinese/
     - assets/licenses/sync_storage.txt
     - assets/config/config.json

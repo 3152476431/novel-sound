@@ -704,6 +704,10 @@ extension _ReaderPageProgress on _ReaderPageState {
         return;
       }
       // 滚动模式的离散翻页（音量键/点按边缘/自动翻页）记一次，连续拖拽不计入。
+      if (!automatic) {
+        _closeSelectionBar(clearSelection: true);
+        _clearLocationHighlight();
+      }
       _recordEinkPageTurn();
       if (!_scrollController.hasClients) return;
       final position = _scrollController.position;

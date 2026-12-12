@@ -1,8 +1,11 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'theme_font_registry.dart';
+import 'theme_launcher_icon.dart';
 import 'theme_package.dart';
 
 /// Visual presentation is independent from light/dark mode, reader paper and
@@ -114,6 +117,8 @@ class AppThemeStyleStore extends ValueNotifier<AppThemeStyle> {
                   AppThemeStyle.fromStorage(decoded['style']);
               if (selectedPackage == null) _selectedId = null;
             }
+            _ensureSelectedFontLoaded();
+            _syncSelectedLauncherIcon();
             notifyListeners();
           }
         } on FormatException {
@@ -129,6 +134,29 @@ class AppThemeStyleStore extends ValueNotifier<AppThemeStyle> {
     }
   }
 
+  void _ensureSelectedFontLoaded() {
+    final typo = selectedPackage?.presentation(Brightness.light).typography;
+    if (typo == null || typo.customFontPath == null) return;
+    unawaited(
+      ThemeFontRegistry.ensureLoaded(
+        family: typo.customFontFamily,
+        path: typo.customFontPath,
+      ).then((loaded) {
+        if (loaded) notifyListeners();
+      }),
+    );
+  }
+
+  void _syncSelectedLauncherIcon() {
+    final icon =
+        selectedPackage
+            ?.presentation(Brightness.light)
+            .navigation
+            .launcherIcon ??
+        'default';
+    unawaited(ThemeLauncherIconService.syncIcon(icon));
+  }
+
   /// Applies immediately. A false result means this session changed, but the
   /// choice could not be saved; the caller can show a retryable storage notice.
   Future<bool> select(AppThemeStyle style) {
@@ -137,6 +165,7 @@ class AppThemeStyleStore extends ValueNotifier<AppThemeStyle> {
     final wasCustom = _selectedId != null;
     _selectedId = null;
     value = style;
+    _syncSelectedLauncherIcon();
     if (wasCustom) notifyListeners();
     // Finish loading an existing library before writing the new selection.
     // The in-memory style above remains immediate, including during startup.
@@ -162,6 +191,8 @@ class AppThemeStyleStore extends ValueNotifier<AppThemeStyle> {
     if (select) {
       _selectedId = theme.id;
       value = theme.baseStyle;
+      _ensureSelectedFontLoaded();
+      _syncSelectedLauncherIcon();
     }
     notifyListeners();
     final saved = await _save();
@@ -184,6 +215,8 @@ class AppThemeStyleStore extends ValueNotifier<AppThemeStyle> {
     _hasLibraryState = true;
     _selectedId = id;
     value = matches.first.baseStyle;
+    _ensureSelectedFontLoaded();
+    _syncSelectedLauncherIcon();
     notifyListeners();
     return _save();
   }
@@ -199,7 +232,10 @@ class AppThemeStyleStore extends ValueNotifier<AppThemeStyle> {
     _hasLibraryState = true;
     _themes.removeWhere((item) => item.id == id);
     // Keep the selected package's base presentation as a safe fallback.
-    if (_selectedId == id) _selectedId = null;
+    if (_selectedId == id) {
+      _selectedId = null;
+      _syncSelectedLauncherIcon();
+    }
     notifyListeners();
     final saved = await _save();
     _editingLibrary = false;
