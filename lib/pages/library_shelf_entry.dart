@@ -21,6 +21,11 @@ class _ShelfEntry implements ShelfProjectable {
   /// 加入书架时间，仅书架条目有值。
   @override
   final int addedAt;
+  @override
+  final int? pinnedAt;
+  @override
+  final String note;
+  final Set<String> editedFields;
   final double? progress;
   final int? episode;
 
@@ -44,6 +49,9 @@ class _ShelfEntry implements ShelfProjectable {
     required this.item,
     required this.contentId,
     required this.addedAt,
+    this.pinnedAt,
+    this.note = '',
+    this.editedFields = const <String>{},
     this.readTime,
     this.progress,
     this.episode,
@@ -64,6 +72,9 @@ class _ShelfEntry implements ShelfProjectable {
     item: record.item,
     contentId: record.item.seriesId ?? record.item.id,
     addedAt: record.addedAt.millisecondsSinceEpoch,
+    pinnedAt: record.pinnedAt,
+    note: record.note,
+    editedFields: record.editedFields,
     readTime: _timeOf(history),
     progress: _progressOf(history),
     episode: _episodeOf(history),
@@ -130,6 +141,22 @@ class _ShelfEntry implements ShelfProjectable {
 
   @override
   String get author => item.author;
+
+  @override
+  String get intro => item.intro;
+
+  @override
+  List<String> get categories => item.categories;
+
+  bool get pinned => pinnedAt != null && pinnedAt! > 0;
+
+  ShelfRecord toShelfRecord() => ShelfRecord(
+    item: item,
+    addedAt: DateTime.fromMillisecondsSinceEpoch(addedAt),
+    pinnedAt: pinnedAt,
+    note: note,
+    editedFields: editedFields,
+  );
 
   bool get isLocal => ImportedBookStore.isLocalBookId(item.id);
 
@@ -222,6 +249,7 @@ class _ShelfEntry implements ShelfProjectable {
     local: isLocal,
     cached: cached,
     updated: _hasUpdate,
+    pinned: pinned,
   );
 }
 
