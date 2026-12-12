@@ -568,17 +568,17 @@ class _TextReplacementPageState extends State<TextReplacementPage> {
                                 final rule = snapshot.rules[originalIndex];
                                 return Padding(
                                   padding: const EdgeInsets.only(bottom: 8),
-                                  child: KeyedSubtree(
-                                    key: _anchor.keyFor('rule-${rule.id}'),
-                                    child: SettingsCard(
-                                      children: [
-                                        _ruleBlock(
+                                  child: SettingsCard(
+                                    children: [
+                                      KeyedSubtree(
+                                        key: _anchor.keyFor('rule-${rule.id}'),
+                                        child: _ruleBlock(
                                           originalIndex,
                                           rule,
                                           classic: classic,
                                         ),
-                                      ],
-                                    ),
+                                      ),
+                                    ],
                                   ),
                                 );
                               },
@@ -923,6 +923,11 @@ class _RuleEditorState extends State<_RuleEditor> {
   late bool _scopeContent = widget.rule?.scopeContent ?? true;
   late bool _scopeTts = widget.rule?.scopeTts ?? true;
   late bool _crossParagraph = widget.rule?.crossParagraph ?? false;
+  late bool _advancedExpanded =
+      (widget.rule?.name.isNotEmpty ?? false) ||
+      (widget.rule?.group.isNotEmpty ?? false) ||
+      (widget.rule?.scope.isNotEmpty ?? false) ||
+      (widget.rule?.excludeScope.isNotEmpty ?? false);
   late final String _id =
       widget.rule?.id ?? DateTime.now().microsecondsSinceEpoch.toString();
   bool _busy = false;
@@ -1028,44 +1033,6 @@ class _RuleEditorState extends State<_RuleEditor> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             TextField(
-              key: const ValueKey('replacement-name'),
-              controller: _name,
-              enabled: !_busy,
-              maxLength: 200,
-              decoration: const InputDecoration(
-                labelText: '规则名称（可选）',
-                counterText: '',
-              ),
-            ),
-            const SizedBox(height: 6),
-            TextField(
-              key: const ValueKey('replacement-group'),
-              controller: _group,
-              enabled: !_busy,
-              maxLength: 200,
-              decoration: const InputDecoration(
-                labelText: '分组（可选，如 净化 / 错别字）',
-                counterText: '',
-              ),
-            ),
-            if (widget.existingGroups.isNotEmpty) ...[
-              const SizedBox(height: 6),
-              Wrap(
-                spacing: 6,
-                runSpacing: 4,
-                children: [
-                  for (final g in widget.existingGroups.take(8))
-                    ActionChip(
-                      label: Text(g, style: const TextStyle(fontSize: 12)),
-                      onPressed: _busy
-                          ? null
-                          : () => setState(() => _group.text = g),
-                    ),
-                ],
-              ),
-            ],
-            const SizedBox(height: 6),
-            TextField(
               key: const ValueKey('replacement-pattern'),
               controller: _pattern,
               enabled: !_busy,
@@ -1083,25 +1050,6 @@ class _RuleEditorState extends State<_RuleEditor> {
                 helperText: _crossParagraph ? '留空表示删除；跨段模式支持换行' : '留空表示删除匹配文字',
               ),
             ),
-            TextField(
-              key: const ValueKey('replacement-scope'),
-              controller: _scope,
-              enabled: !_busy,
-              decoration: const InputDecoration(
-                labelText: '作用范围（可选）',
-                helperText: '留空对全部书籍生效；多个书名/ID/来源用逗号分隔',
-              ),
-            ),
-            TextField(
-              key: const ValueKey('replacement-exclude-scope'),
-              controller: _excludeScope,
-              enabled: !_busy,
-              decoration: const InputDecoration(
-                labelText: '排除范围（可选）',
-                helperText: '命中排除范围的书籍跳过本条规则',
-              ),
-            ),
-            const SizedBox(height: 8),
             _toggleRow(
               context,
               key: const ValueKey('replacement-toggle-regex'),
@@ -1117,42 +1065,44 @@ class _RuleEditorState extends State<_RuleEditor> {
                   style: TextStyle(fontSize: 12),
                 ),
               ),
-            _toggleRow(
-              context,
-              key: const ValueKey('replacement-toggle-title'),
-              label: '应用于标题',
-              value: _scopeTitle,
-              onChanged: (v) => setState(() => _scopeTitle = v),
-            ),
-            _toggleRow(
-              context,
-              key: const ValueKey('replacement-toggle-content'),
-              label: '应用于正文',
-              value: _scopeContent,
-              onChanged: (v) => setState(() => _scopeContent = v),
-            ),
-            _toggleRow(
-              context,
-              key: const ValueKey('replacement-toggle-tts'),
-              label: '应用于朗读 (TTS)',
-              value: _scopeTts,
-              onChanged: (v) => setState(() => _scopeTts = v),
-            ),
-            _toggleRow(
-              context,
-              key: const ValueKey('replacement-toggle-cross'),
-              label: '允许跨段匹配',
-              value: _crossParagraph,
-              onChanged: (v) => setState(() => _crossParagraph = v),
-            ),
-            TextField(
-              key: const ValueKey('replacement-timeout'),
-              controller: _timeout,
-              enabled: !_busy,
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(
-                labelText: '超时时间（毫秒，100–30000）',
-              ),
+            const SizedBox(height: 4),
+            Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              children: [
+                FilterChip(
+                  key: const ValueKey('replacement-toggle-title'),
+                  label: const Text('标题'),
+                  selected: _scopeTitle,
+                  onSelected: _busy
+                      ? null
+                      : (v) => setState(() => _scopeTitle = v),
+                ),
+                FilterChip(
+                  key: const ValueKey('replacement-toggle-content'),
+                  label: const Text('正文'),
+                  selected: _scopeContent,
+                  onSelected: _busy
+                      ? null
+                      : (v) => setState(() => _scopeContent = v),
+                ),
+                FilterChip(
+                  key: const ValueKey('replacement-toggle-tts'),
+                  label: const Text('朗读'),
+                  selected: _scopeTts,
+                  onSelected: _busy
+                      ? null
+                      : (v) => setState(() => _scopeTts = v),
+                ),
+                FilterChip(
+                  key: const ValueKey('replacement-toggle-cross'),
+                  label: const Text('跨段'),
+                  selected: _crossParagraph,
+                  onSelected: _busy
+                      ? null
+                      : (v) => setState(() => _crossParagraph = v),
+                ),
+              ],
             ),
             TextField(
               controller: _sample,
@@ -1178,6 +1128,82 @@ class _RuleEditorState extends State<_RuleEditor> {
                 ),
               ),
             if (_busy) const LinearProgressIndicator(),
+            TextButton.icon(
+              key: const ValueKey('replacement-advanced-toggle'),
+              onPressed: () =>
+                  setState(() => _advancedExpanded = !_advancedExpanded),
+              icon: Icon(
+                _advancedExpanded ? Icons.expand_less : Icons.expand_more,
+                size: 18,
+              ),
+              label: const Text('名称、分组与作用域设置'),
+            ),
+            if (_advancedExpanded) ...[
+              TextField(
+                key: const ValueKey('replacement-name'),
+                controller: _name,
+                enabled: !_busy,
+                maxLength: 200,
+                decoration: const InputDecoration(
+                  labelText: '规则名称（可选）',
+                  counterText: '',
+                ),
+              ),
+              const SizedBox(height: 6),
+              TextField(
+                key: const ValueKey('replacement-group'),
+                controller: _group,
+                enabled: !_busy,
+                maxLength: 200,
+                decoration: const InputDecoration(
+                  labelText: '分组（可选，如 净化 / 错别字）',
+                  counterText: '',
+                ),
+              ),
+              if (widget.existingGroups.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  children: [
+                    for (final g in widget.existingGroups.take(8))
+                      ActionChip(
+                        label: Text(g, style: const TextStyle(fontSize: 12)),
+                        onPressed: _busy
+                            ? null
+                            : () => setState(() => _group.text = g),
+                      ),
+                  ],
+                ),
+              ],
+              TextField(
+                key: const ValueKey('replacement-scope'),
+                controller: _scope,
+                enabled: !_busy,
+                decoration: const InputDecoration(
+                  labelText: '作用范围（可选）',
+                  helperText: '留空对全部书籍生效；多个书名/ID/来源用逗号分隔',
+                ),
+              ),
+              TextField(
+                key: const ValueKey('replacement-exclude-scope'),
+                controller: _excludeScope,
+                enabled: !_busy,
+                decoration: const InputDecoration(
+                  labelText: '排除范围（可选）',
+                  helperText: '命中排除范围的书籍跳过本条规则',
+                ),
+              ),
+              TextField(
+                key: const ValueKey('replacement-timeout'),
+                controller: _timeout,
+                enabled: !_busy,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: '超时时间（毫秒，100–30000）',
+                ),
+              ),
+            ],
           ],
         ),
       ),

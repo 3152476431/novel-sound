@@ -181,6 +181,36 @@ class TextReplacementEngine {
     return Duration(milliseconds: maxRuleMs.clamp(1000, 30000));
   }
 
+  static int _rulesFingerprint(
+    List<TextReplacementRule> bodyRules,
+    List<TextReplacementRule> titleRules,
+  ) {
+    var hash = Object.hash(bodyRules.length, titleRules.length);
+    for (final r in bodyRules) {
+      hash = Object.hash(
+        hash,
+        r.id,
+        r.pattern,
+        r.replacement,
+        r.isRegex,
+        r.crossParagraph,
+        r.timeoutMillisecond,
+      );
+    }
+    hash = Object.hash(hash, 0x55aa55aa);
+    for (final r in titleRules) {
+      hash = Object.hash(
+        hash,
+        r.id,
+        r.pattern,
+        r.replacement,
+        r.isRegex,
+        r.timeoutMillisecond,
+      );
+    }
+    return hash;
+  }
+
   Future<TextReplacementResult> transform({
     required ChapterContent source,
     required String chapterTitle,
@@ -210,14 +240,24 @@ class TextReplacementEngine {
         : const <TextReplacementRule>[];
     if (bodyRules.isEmpty && titleRules.isEmpty) return original();
 
+    final matchedFingerprint = _rulesFingerprint(bodyRules, titleRules);
+    final sourceText = source.toCacheText();
     final key =
-        '${source.toCacheText().hashCode}:${source.toCacheText().length}:'
-        '$chapterTitle:${snapshot.revision}:${snapshot.fingerprint}:'
-        '${target.index}:$includeTitle:${context?.cacheKey ?? ''}';
+        '${sourceText.hashCode}:${sourceText.length}:$chapterTitle:'
+        '${snapshot.revision}:$matchedFingerprint';
     final cached = _cache.remove(key);
-    if (cached != null && identical(cached.source, source)) {
+    if (cached != null && cached.source.toCacheText() == sourceText) {
       _cache[key] = cached;
-      return cached;
+      if (identical(cached.source, source)) return cached;
+      return TextReplacementResult(
+        source: source,
+        content: cached.content,
+        snapshotRevision: cached.snapshotRevision,
+        paragraphMaps: cached.paragraphMaps,
+        displayTitle: cached.displayTitle,
+        titleMap: cached.titleMap,
+        error: cached.error,
+      );
     }
     TextReplacementResult result;
     try {
