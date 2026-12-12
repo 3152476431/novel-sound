@@ -12,6 +12,7 @@ import 'package:fqapp/widgets/reader/reader_chapter_layout.dart';
 import 'package:fqapp/widgets/reader/reader_page_curl.dart';
 import 'package:fqapp/widgets/reader/reader_page_ripple.dart';
 import 'package:fqapp/widgets/reader/reader_paged_view.dart';
+import 'package:fqapp/widgets/wenku/src/performance_preferences.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -177,27 +178,52 @@ void main() {
       });
 
       test('finger progress mirrors the selected front in both directions', () {
-        const size = Size(400, 800);
-        for (final origin in [0.5, 0.9]) {
-          final progress = ReaderPageRipple.progressAtFinger(
-            x: 160,
-            size: size,
-            forward: true,
-            originY: origin,
-            style: style,
-          );
-          expect(progress, greaterThan(0));
-          expect(progress, lessThan(1));
-          expect(
-            ReaderPageRipple.progressAtFinger(
-              x: 240,
+        for (final size in [const Size(400, 800), const Size(800, 400)]) {
+          for (final origin in [0.05, 0.5, 0.95]) {
+            var previous = -1.0;
+            for (var step = 0; step <= 10; step++) {
+              final x = size.width * (1 - step / 10);
+              final progress = ReaderPageRipple.progressAtFinger(
+                x: x,
+                size: size,
+                forward: true,
+                originY: origin,
+                style: style,
+              );
+              expect(progress, inInclusiveRange(0.0, 1.0));
+              expect(progress, greaterThanOrEqualTo(previous));
+              expect(
+                ReaderPageRipple.progressAtFinger(
+                  x: size.width - x,
+                  size: size,
+                  forward: false,
+                  originY: origin,
+                  style: style,
+                ),
+                closeTo(progress, .00001),
+              );
+              previous = progress;
+            }
+            final progress = ReaderPageRipple.progressAtFinger(
+              x: 160,
               size: size,
-              forward: false,
+              forward: true,
               originY: origin,
               style: style,
-            ),
-            closeTo(progress, 0.00001),
-          );
+            );
+            expect(progress, greaterThan(0));
+            expect(progress, lessThan(1));
+            expect(
+              ReaderPageRipple.progressAtFinger(
+                x: size.width - 160,
+                size: size,
+                forward: false,
+                originY: origin,
+                style: style,
+              ),
+              closeTo(progress, 0.00001),
+            );
+          }
         }
       });
 
@@ -344,6 +370,49 @@ void main() {
         },
       );
 
+      for (final mode in [1, 2, 3, 4]) {
+        testWidgets(
+          'motion policy $mode cancels, turns directly and restores',
+          (tester) async {
+            final modes = ValueNotifier<int>(0);
+            addTearDown(modes.dispose);
+            final pages = <int>[];
+            final state = await _pumpRipple(
+              tester,
+              pages,
+              style: style,
+              motionMode: modes,
+            );
+            unawaited(state.turnPage(1));
+            await tester.pump();
+            expect(find.byType(ReaderPageRipple), findsOneWidget);
+            modes.value = mode;
+            await tester.pump();
+            expect(find.byType(ReaderPageRipple), findsNothing);
+            expect(state.currentPage, 0);
+            expect(state.isTurning, isFalse);
+            await state.turnPage(1);
+            await tester.pump();
+            expect(state.currentPage, 1);
+            expect(find.byType(ReaderPageRipple), findsNothing);
+            modes.value = 0;
+            await tester.pump();
+            unawaited(state.turnPage(-1));
+            await tester.pump();
+            expect(find.byType(ReaderPageRipple), findsOneWidget);
+            await _settleRipple(tester, state);
+            expect(state.currentPage, 0);
+            expect(pages, [1, 0]);
+            expect(
+              tester
+                  .widget<ReaderPagedView>(find.byType(ReaderPagedView))
+                  .turnStyle,
+              style,
+            );
+            await tester.pumpWidget(const SizedBox.shrink());
+          },
+        );
+      }
       testWidgets('enabling e-ink cancels an in-flight ripple', (tester) async {
         final pages = <int>[];
         final state = await _pumpRipple(tester, pages, style: style);
@@ -1241,6 +1310,7 @@ Future<ReaderPagedViewState> _pumpRipple(
   List<int> pages, {
   List<int>? boundaries,
   required ReaderPageTurnStyle style,
+  ValueNotifier<int>? motionMode,
 }) async {
   await tester.binding.setSurfaceSize(const Size(400, 800));
   addTearDown(() async {
@@ -1249,24 +1319,39 @@ Future<ReaderPagedViewState> _pumpRipple(
   });
   final key = GlobalKey<ReaderPagedViewState>();
   final layout = _twoPageLayout();
+  final modes = motionMode ?? ValueNotifier<int>(0);
+  if (motionMode == null) addTearDown(modes.dispose);
   var index = 0;
   await tester.pumpWidget(
     MaterialApp(
       home: StatefulBuilder(
-        builder: (context, setState) => ReaderPagedView(
-          key: key,
-          layout: layout,
-          pageIndex: index,
-          hasPreviousChapter: false,
-          hasNextChapter: true,
-          onPageChanged: (page) {
-            pages.add(page);
-            setState(() => index = page);
-          },
-          onBoundary: (direction) async => boundaries?.add(direction),
-          onDragStart: () {},
-          turnStyle: style,
-          backgroundColor: Colors.white,
+        builder: (context, setState) => ValueListenableBuilder<int>(
+          valueListenable: modes,
+          builder: (context, mode, _) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(
+              disableAnimations: mode == 1,
+              accessibleNavigation: mode == 2,
+            ),
+            child: PerformanceScope(
+              preferences: PerformancePreferences(enabled: mode == 3),
+              child: ReaderPagedView(
+                key: key,
+                layout: layout,
+                pageIndex: index,
+                hasPreviousChapter: false,
+                hasNextChapter: true,
+                onPageChanged: (page) {
+                  pages.add(page);
+                  setState(() => index = page);
+                },
+                onBoundary: (direction) async => boundaries?.add(direction),
+                onDragStart: () {},
+                turnStyle: style,
+                instantSwipe: mode == 4,
+                backgroundColor: Colors.white,
+              ),
+            ),
+          ),
         ),
       ),
     ),

@@ -2,7 +2,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../services/reader_preferences.dart';
 import '../reader_scroll_mode_setting.dart';
+import '../reader_theme.dart';
 import 'reader_settings_widgets.dart';
+import 'reader_turn_preview.dart';
 
 /// 翻页与滚动跨章共用上游设置行；分页时不显示跨章选项。
 class ReaderTurnSettings extends StatelessWidget {
@@ -16,35 +18,45 @@ class ReaderTurnSettings extends StatelessWidget {
   final ValueChanged<ReaderPreferences> onChanged;
 
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      _turnRow(),
-      ReaderSettingsRow(
-        label: '特效',
-        child: ReaderSettingsChipRow(
-          children: [
-            for (final style in ReaderPageTurnStyle.shaderStyles)
-              ReaderSettingsChip(
-                key: ValueKey('reader-turn-${style.name}'),
-                label: style.label,
-                selected:
-                    value.pageMode == ReaderPageMode.paged &&
-                    !value.instantSwipeTurn &&
-                    value.pageTurnStyle == style,
-                onTap: () => _selectPagedStyle(style),
-              ),
-          ],
+  Widget build(BuildContext context) {
+    final preset = ReaderSettingsTheme.of(context);
+    final paperOverridden = preset != value.themePreset;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _turnRow(),
+        ReaderSettingsRow(
+          label: '特效',
+          child: ReaderSettingsChipRow(
+            children: [
+              for (final style in ReaderPageTurnStyle.shaderStyles)
+                ReaderSettingsChip(
+                  key: ValueKey('reader-turn-${style.name}'),
+                  label: style.label,
+                  selected:
+                      value.pageMode == ReaderPageMode.paged &&
+                      !value.instantSwipeTurn &&
+                      value.pageTurnStyle == style,
+                  onTap: () => _selectPagedStyle(style),
+                ),
+            ],
+          ),
         ),
-      ),
-      if (value.pageMode == ReaderPageMode.scroll)
-        ReaderScrollModeSetting(
-          value: value.scrollChapterMode,
-          onChanged: (mode) =>
-              onChanged(value.copyWith(scrollChapterMode: mode)),
+        ReaderTurnPreview(
+          value: value,
+          eink: preset.isEink,
+          backgroundColor: paperOverridden ? preset.backgroundColor : null,
+          textColor: paperOverridden ? preset.textColor : null,
         ),
-    ],
-  );
+        if (value.pageMode == ReaderPageMode.scroll)
+          ReaderScrollModeSetting(
+            value: value.scrollChapterMode,
+            onChanged: (mode) =>
+                onChanged(value.copyWith(scrollChapterMode: mode)),
+          ),
+      ],
+    );
+  }
 
   Widget _turnRow() {
     final paged =

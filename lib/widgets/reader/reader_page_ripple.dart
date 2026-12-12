@@ -19,6 +19,7 @@ class ReaderPageRipple extends StatefulWidget {
     required this.onReady,
     required this.style,
     this.originY = 0.5,
+    this.backgroundColor = const Color(0xFFFFFFFF),
   });
 
   final ReaderPageTurnStyle style;
@@ -26,6 +27,18 @@ class ReaderPageRipple extends StatefulWidget {
   final Widget incoming;
   final Animation<double> progress;
   final bool forward;
+  final Color backgroundColor;
+
+  static Duration tapDuration(ReaderPageTurnStyle style) => Duration(
+    milliseconds: switch (style) {
+      ReaderPageTurnStyle.ink => 320,
+      ReaderPageTurnStyle.cloud => 280,
+      _ => 300,
+    },
+  );
+
+  static Curve tapCurve(ReaderPageTurnStyle style) =>
+      style.usesPageShader ? Curves.easeOutSine : Curves.linear;
 
   /// Touch height in page coordinates. Edge touches bow the advancing rim.
   final double originY;
@@ -89,13 +102,21 @@ class _ReaderPageRippleState extends State<ReaderPageRipple> {
       // Both boundaries must paint, including the incoming page underneath.
       await WidgetsBinding.instance.endOfFrame;
       if (!mounted) return;
-      final ratio = MediaQuery.devicePixelRatioOf(context).clamp(1.0, 2.0);
       final oldBoundary =
           _outgoingKey.currentContext!.findRenderObject()!
               as RenderRepaintBoundary;
       final newBoundary =
           _incomingKey.currentContext!.findRenderObject()!
               as RenderRepaintBoundary;
+      // Bound both image allocations on tablets as well as high-DPR phones.
+      final area = math.max(
+        1.0,
+        oldBoundary.size.width * oldBoundary.size.height,
+      );
+      final ratio = math.min(
+        MediaQuery.devicePixelRatioOf(context).clamp(1.0, 2.0),
+        math.sqrt(2000000 / area),
+      );
       // Queue both snapshots before awaiting the raster thread. Keep the async
       // API so allocation/context failures still reach the fade fallback, and
       // release a successful snapshot if the other one fails.
@@ -154,6 +175,7 @@ class _ReaderPageRippleState extends State<ReaderPageRipple> {
           progress: widget.progress,
           forward: widget.forward,
           originY: widget.originY,
+          backgroundColor: widget.backgroundColor,
         ),
         child: const SizedBox.expand(),
       );
@@ -183,12 +205,14 @@ class _RipplePainter extends CustomPainter {
     required this.progress,
     required this.forward,
     required this.originY,
+    required this.backgroundColor,
   }) : super(repaint: progress);
 
   final ui.FragmentShader shader;
   final Animation<double> progress;
   final bool forward;
   final double originY;
+  final Color backgroundColor;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -197,7 +221,10 @@ class _RipplePainter extends CustomPainter {
       ..setFloat(1, size.height)
       ..setFloat(2, progress.value.clamp(0.0, 1.0))
       ..setFloat(3, forward ? 1 : 0)
-      ..setFloat(4, originY.clamp(0.0, 1.0));
+      ..setFloat(4, originY.clamp(0.0, 1.0))
+      ..setFloat(5, backgroundColor.r)
+      ..setFloat(6, backgroundColor.g)
+      ..setFloat(7, backgroundColor.b);
     canvas.drawRect(Offset.zero & size, Paint()..shader = shader);
   }
 
@@ -206,5 +233,6 @@ class _RipplePainter extends CustomPainter {
       shader != oldDelegate.shader ||
       progress != oldDelegate.progress ||
       forward != oldDelegate.forward ||
-      originY != oldDelegate.originY;
+      originY != oldDelegate.originY ||
+      backgroundColor != oldDelegate.backgroundColor;
 }

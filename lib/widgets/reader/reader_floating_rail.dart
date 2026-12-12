@@ -245,7 +245,7 @@ class _ReaderFloatingRailState extends State<ReaderFloatingRail> {
       '翻页动画',
       const {
         0: '覆盖',
-        1: '滑动',
+        1: '平移',
         2: '仿真',
         3: '滚动',
         4: '无动画',

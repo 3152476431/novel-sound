@@ -103,7 +103,8 @@ extension _ReaderPageContent on _ReaderPageState {
         final suppressRipple =
             _preferences.pageTurnStyle.usesPageShader &&
             (_preferences.themePreset == ReaderThemePreset.eink ||
-                preset.isEink);
+                preset.isEink ||
+                _reduceReaderMotion);
         if (_nativeEpub) {
           return _buildEpubContent(layout, preset, windowPadding);
         }

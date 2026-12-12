@@ -13,6 +13,7 @@ import '../widgets/reader/reader_theme.dart';
 import '../widgets/reader/reader_value_slider.dart';
 import '../widgets/reader/settings/reader_font_picker_sheet.dart';
 import '../widgets/reader/settings/reader_settings_widgets.dart';
+import '../widgets/reader/settings/reader_turn_preview.dart';
 import '../widgets/settings/settings_widgets.dart';
 import '../widgets/wenku/wenku_ui.dart';
 
@@ -381,6 +382,18 @@ class _ReaderPreferencesPageState extends State<ReaderPreferencesPage>
                       instantSwipeTurn: false,
                     ),
                   ),
+                ),
+              if (_value.pageMode == ReaderPageMode.paged)
+                ReaderTurnPreview(
+                  value: _value,
+                  eink: _settingsPreset.isEink,
+                  backgroundColor: _backgroundLocked
+                      ? _settingsPreset.backgroundColor
+                      : null,
+                  textColor: _backgroundLocked
+                      ? _settingsPreset.textColor
+                      : null,
+                  fontFamily: _fontFamily,
                 ),
               if (_value.pageMode == ReaderPageMode.paged)
                 _choiceRow(
