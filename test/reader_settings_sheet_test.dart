@@ -29,6 +29,15 @@ import 'support/reader_settings_nav.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  setUpAll(() async {
+    // The theme-package preview can start a cached shader load before a later
+    // runAsync preload. Start asset I/O outside disposable widget-test fake
+    // zones so that later tests never inherit an unfinished cached Future.
+    for (final style in ReaderPageTurnStyle.shaderStyles) {
+      await ReaderPageRipple.preload(style);
+    }
+  });
+
   setUp(() {
     SharedPreferences.setMockInitialValues({});
     TestWidgetsFlutterBinding.instance.handleAppLifecycleStateChanged(
