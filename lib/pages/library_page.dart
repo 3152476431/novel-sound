@@ -29,11 +29,10 @@ import '../services/classic_shelf_layout.dart';
 import '../services/connectivity_status.dart';
 import '../services/desktop_platform.dart';
 import '../services/imported_book_store.dart';
+import '../services/last_read_launcher.dart';
 import '../services/haptic_preferences.dart';
 import '../services/library_store.dart';
 import '../services/media_history_store.dart';
-import '../services/reader_chapter_order.dart';
-import '../services/reader_history.dart';
 import '../services/shelf_group_store.dart';
 import '../services/shelf_projection.dart';
 import '../services/shelf_store.dart';
@@ -43,6 +42,7 @@ import '../widgets/bookshelf_card.dart';
 import '../widgets/desktop_shell_scope.dart';
 import '../widgets/home/home_chip.dart';
 import '../widgets/home/home_design.dart';
+import '../widgets/root_back_coordinator.dart';
 import '../widgets/shelf/book_collection_tiles.dart';
 import '../widgets/shelf/shelf_collection_view.dart';
 import '../widgets/shelf/shelf_design.dart';
@@ -70,7 +70,6 @@ import '../widgets/wenku/wenku_segments.dart';
 import 'cached_book_reader.dart';
 import 'library_cached_view.dart';
 import 'detail_page.dart';
-import 'reader_page.dart';
 import 'search_page.dart';
 
 part 'library_classic_chrome.dart';
@@ -384,6 +383,9 @@ mixin _LibraryPageStateBase on State<LibraryPage>, WidgetsBindingObserver {
   /// 页面必须在冷启动时加载它并跟随变化，否则用户关掉开关后仍显示
   /// 「继续阅读 / 开始阅读」（design §2.5：传实际值）。
   late final ValueNotifier<bool> _shelfDirectReader;
+  RootBackCoordinatorController? _backCoordinator;
+
+  bool _editBackBlocker() => _visible && _editing;
 
   @override
   void initState() {
@@ -413,6 +415,12 @@ mixin _LibraryPageStateBase on State<LibraryPage>, WidgetsBindingObserver {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final coordinator = RootBackCoordinator.maybeOf(context);
+    if (!identical(_backCoordinator, coordinator)) {
+      _backCoordinator?.removeBlocker(_editBackBlocker);
+      _backCoordinator = coordinator;
+      _backCoordinator?.addBlocker(_editBackBlocker);
+    }
     // 可见性由壳层的 [shellVisibleTab] 通知，不再读 `TickerMode`：后者会让
     // 整页在每次底部切页时 `didChangeDependencies` → 重建。
     final shown = shellVisibleTab.value;
@@ -685,6 +693,8 @@ mixin _LibraryPageStateBase on State<LibraryPage>, WidgetsBindingObserver {
     _classicLayout.removeListener(_storeChanged);
     _groupChanges.removeListener(_storeChanged);
     _shelfDirectReader.removeListener(_storeChanged);
+    _backCoordinator?.removeBlocker(_editBackBlocker);
+    _backCoordinator = null;
     super.dispose();
   }
 }
@@ -752,9 +762,9 @@ class _LibraryPageState extends State<LibraryPage>
       // 书架页是 RootShell 保活容器（移动端 Stack+Offstage / 桌面
       // LazyIndexedStack）的一个 child、不是独立路由，
       // 不拦的话返回事件会一路冒泡到根路由 —— 表现就是「侧滑直接退出应用」。
-      canPop: !_editing,
+      canPop: !(_visible && _editing),
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && _editing) _exitEdit();
+        if (!didPop && _visible && _editing) _exitEdit();
       },
       child: classic
           ? _classicPage(context)

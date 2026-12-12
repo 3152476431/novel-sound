@@ -53,6 +53,7 @@ import '../widgets/home/home_shelf.dart';
 import '../widgets/media_card.dart';
 import '../widgets/missing_illustration_chapters.dart';
 import '../widgets/settings/settings_widgets.dart';
+import '../widgets/theme_backdrop.dart';
 import '../widgets/wenku/wenku_ui.dart';
 import 'audio_page.dart';
 import 'author_page.dart';
@@ -721,7 +722,13 @@ class _DetailPageState extends State<DetailPage> {
           appBar: isWindowsDesktop
               ? null
               : AppBar(title: Text(widget.item.title)),
-          body: _desktopBody(palette),
+          body: ThemeBackdrop(
+            child: ThemeContainerSurface(
+              slot: 'detail',
+              surfaceColor: palette.canvas,
+              child: _desktopBody(palette),
+            ),
+          ),
         ),
       );
     }
@@ -735,7 +742,13 @@ class _DetailPageState extends State<DetailPage> {
       value: overlay,
       child: WenkuPage(
         header: Builder(builder: _archiveHeader),
-        child: Builder(builder: _phoneBody),
+        child: Builder(
+          builder: (context) => ThemeContainerSurface(
+            slot: 'detail',
+            surfaceColor: Theme.of(context).scaffoldBackgroundColor,
+            child: _phoneBody(context),
+          ),
+        ),
       ),
     );
   }
@@ -2223,75 +2236,88 @@ class _DetailPageState extends State<DetailPage> {
     final progress = _downloadProgress;
     final cached = _cachedBook != null;
     final active = WholeBookDownload.active;
+    final panelCustomized =
+        ThemeContainerSurface.activeSpecOf(context, 'panel') != null;
+    final sheetRadius = palette.custom != null
+        ? HomePalette.panelRadiusOf(context)
+        : 24.0;
     await showModalBottomSheet<void>(
       context: context,
-      backgroundColor: homeSheetColor(palette),
-      shape: homeSheetShape(palette),
-      builder: (sheetContext) => SafeArea(
-        top: false,
-        child: Padding(
-          key: const Key('detail_download_sheet'),
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-          child: ListView(
-            shrinkWrap: true,
-            primary: false,
-            padding: EdgeInsets.zero,
-            children: [
-              DetailSheetOption(
-                key: const Key('detail_download_all'),
-                icon: LucideIcons.download,
-                title: '整本下载',
-                subtitle: progress != null
-                    ? '下载中 ${progress.completed}/${progress.total}'
-                    : (_allChapters.isEmpty
-                          ? '目录加载中'
-                          : '缓存全部 ${_allChapters.length}$_chapterUnit'),
-                enabled: _allChapters.isNotEmpty,
-                onTap: () {
-                  Navigator.pop(sheetContext);
-                  _toggleDownload();
-                },
-              ),
-              if (_offersIllustrationDownload && progress == null)
+      backgroundColor: panelCustomized
+          ? Colors.transparent
+          : homeSheetColor(palette),
+      clipBehavior: Clip.antiAlias,
+      shape: homeSheetShape(palette, top: sheetRadius),
+      builder: (sheetContext) => ThemeContainerSurface(
+        slot: 'panel',
+        surfaceColor: homeSheetColor(palette),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(sheetRadius)),
+        child: SafeArea(
+          top: false,
+          child: Padding(
+            key: const Key('detail_download_sheet'),
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+            child: ListView(
+              shrinkWrap: true,
+              primary: false,
+              padding: EdgeInsets.zero,
+              children: [
                 DetailSheetOption(
-                  key: const Key('detail_download_with_illustrations'),
-                  icon: LucideIcons.image,
-                  title: '整本下载（含插图）',
-                  subtitle: '保存正文和图片，可断网阅读',
+                  key: const Key('detail_download_all'),
+                  icon: LucideIcons.download,
+                  title: '整本下载',
+                  subtitle: progress != null
+                      ? '下载中 ${progress.completed}/${progress.total}'
+                      : (_allChapters.isEmpty
+                            ? '目录加载中'
+                            : '缓存全部 ${_allChapters.length}$_chapterUnit'),
                   enabled: _allChapters.isNotEmpty,
                   onTap: () {
                     Navigator.pop(sheetContext);
-                    _toggleDownload(includeIllustrations: true);
+                    _toggleDownload();
                   },
                 ),
-              if (active != null &&
-                  active.book.id == _contentId &&
-                  !active.value.running &&
-                  active.value.missingIllustrationChapters.isNotEmpty)
-                MissingIllustrationChapters(
-                  chapters: active.value.missingIllustrationChapters,
-                  onRetry: () {
-                    if (!identical(WholeBookDownload.active, active) ||
-                        active.value.running) {
-                      return;
-                    }
+                if (_offersIllustrationDownload && progress == null)
+                  DetailSheetOption(
+                    key: const Key('detail_download_with_illustrations'),
+                    icon: LucideIcons.image,
+                    title: '整本下载（含插图）',
+                    subtitle: '保存正文和图片，可断网阅读',
+                    enabled: _allChapters.isNotEmpty,
+                    onTap: () {
+                      Navigator.pop(sheetContext);
+                      _toggleDownload(includeIllustrations: true);
+                    },
+                  ),
+                if (active != null &&
+                    active.book.id == _contentId &&
+                    !active.value.running &&
+                    active.value.missingIllustrationChapters.isNotEmpty)
+                  MissingIllustrationChapters(
+                    chapters: active.value.missingIllustrationChapters,
+                    onRetry: () {
+                      if (!identical(WholeBookDownload.active, active) ||
+                          active.value.running) {
+                        return;
+                      }
+                      Navigator.pop(sheetContext);
+                      _attachDownload(active);
+                      unawaited(active.retryMissingIllustrations());
+                    },
+                  ),
+                DetailSheetOption(
+                  key: const Key('detail_download_cached'),
+                  icon: LucideIcons.book_open,
+                  title: '离线缓存',
+                  subtitle: cached ? '用本地整本缓存直接阅读' : '暂无本地缓存',
+                  enabled: cached,
+                  onTap: () {
                     Navigator.pop(sheetContext);
-                    _attachDownload(active);
-                    unawaited(active.retryMissingIllustrations());
+                    unawaited(_readCached());
                   },
                 ),
-              DetailSheetOption(
-                key: const Key('detail_download_cached'),
-                icon: LucideIcons.book_open,
-                title: '离线缓存',
-                subtitle: cached ? '用本地整本缓存直接阅读' : '暂无本地缓存',
-                enabled: cached,
-                onTap: () {
-                  Navigator.pop(sheetContext);
-                  unawaited(_readCached());
-                },
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

@@ -483,8 +483,6 @@ extension _ReaderPageSelection on _ReaderPageState {
             _ => ReaderAiFeature.purify,
           },
         );
-      case ReaderParagraphAction.dictionary:
-        _showMessage('当前版本暂不支持字典查询');
       case ReaderParagraphAction.browser:
         await openAppLink(context, selectedText);
       case ReaderParagraphAction.share:

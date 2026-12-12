@@ -12,6 +12,7 @@ import '../services/audio_preferences.dart';
 import '../services/platform_capabilities.dart';
 import '../models/audio_extra.dart';
 import '../services/drama_feature_preferences.dart';
+import '../services/startup_preferences.dart';
 import '../services/desktop_platform.dart';
 import '../services/linux_platform.dart' show isLinuxDesktop;
 import '../services/player_layout_preferences.dart';
@@ -216,9 +217,11 @@ class _SettingsPageState extends State<SettingsPage> {
       SettingsCategory(
         icon: CupertinoIcons.slider_horizontal_3,
         title: '功能设置',
-        subtitle: '短剧功能、振动与桌面快捷键',
+        subtitle: '启动页、短剧功能、振动与桌面快捷键',
         group: SettingsCategoryGroup.experience,
         items: [
+          _startupDefaultPageItem(),
+          _autoOpenLastReadItem(),
           _dramaFeatureItem(),
           if (HapticPreferences.supported) _hapticsItem(),
           if (isMediaDesktop)
@@ -739,6 +742,83 @@ class _SettingsPageState extends State<SettingsPage> {
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(const SnackBar(content: Text('未能保存播放页布局，已恢复原设置')));
+      }
+    }
+  }
+
+  // ── 启动与功能 ────────────────────────────────────────────────────────
+
+  SettingsItem _startupDefaultPageItem() => SettingsItem(
+    icon: CupertinoIcons.home,
+    title: '启动默认页',
+    subtitle: '应用启动时默认进入首页、书架或短剧；入口隐藏时自动回退书架',
+    rowBuilder: (context) => ListenableBuilder(
+      listenable: Listenable.merge([
+        StartupPreferences.instance.defaultPage,
+        DramaFeaturePreferences.instance.enabled,
+      ]),
+      builder: (context, _) {
+        final showDrama = DramaFeaturePreferences.instance.enabled.value;
+        final effective = StartupPreferences.instance.resolveDefaultPage(
+          dramaEnabled: showDrama,
+        );
+        return GlassSettingMenu<StartupPage>(
+          key: const ValueKey('settings-startup-default-page'),
+          icon: CupertinoIcons.home,
+          label: '启动默认页',
+          value: effective,
+          options: {
+            StartupPage.home: StartupPage.home.label,
+            StartupPage.shelf: StartupPage.shelf.label,
+            if (showDrama) StartupPage.drama: StartupPage.drama.label,
+          },
+          reduceMotion: MediaQuery.disableAnimationsOf(context),
+          onChanged: (page) => _setStartupDefaultPage(context, page),
+        );
+      },
+    ),
+  );
+
+  Future<void> _setStartupDefaultPage(
+    BuildContext context,
+    StartupPage page,
+  ) async {
+    try {
+      await StartupPreferences.instance.setDefaultPage(page);
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('未能保存启动默认页设置，请重试')));
+      }
+    }
+  }
+
+  SettingsItem _autoOpenLastReadItem() => SettingsItem(
+    icon: CupertinoIcons.book_circle,
+    title: '启动时自动打开上次阅读',
+    subtitle: '冷启动后自动继续阅读上次打开的书籍',
+    rowBuilder: (context) => ValueListenableBuilder<bool>(
+      valueListenable: StartupPreferences.instance.autoOpenLastRead,
+      builder: (context, value, _) => SettingsToggleRow(
+        key: const ValueKey('settings-auto-open-last-read'),
+        icon: CupertinoIcons.book_circle,
+        title: '启动时自动打开上次阅读',
+        description: '冷启动后自动继续阅读上次打开的书籍',
+        value: value,
+        onChanged: (enabled) => _setAutoOpenLastRead(context, enabled),
+      ),
+    ),
+  );
+
+  Future<void> _setAutoOpenLastRead(BuildContext context, bool enabled) async {
+    try {
+      await StartupPreferences.instance.setAutoOpenLastRead(enabled);
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('未能保存自动打开上次阅读设置，请重试')));
       }
     }
   }
