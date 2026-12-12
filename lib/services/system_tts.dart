@@ -148,6 +148,7 @@ class SystemTtsBook {
     this.cache,
     TextReplacementSnapshot? replacementSnapshot,
     TextReplacementStore? replacementStore,
+    this.replacementContext,
     this.displayResolver,
     this.historyStore,
   }) : replacementStore = replacementStore ?? TextReplacementStore.instance,
@@ -176,6 +177,7 @@ class SystemTtsBook {
   String get initialChapterId => chapters[startIndex].itemId;
   final TextReplacementSnapshot replacementSnapshot;
   final TextReplacementStore replacementStore;
+  final TextReplacementContext? replacementContext;
 
   /// Optional final-display resolver shared with the reader. When present it
   /// must return a result whose `source` is [content] (the immutable original)
@@ -199,6 +201,11 @@ class SystemTtsBook {
       chapterTitle: chapters[index].title,
       snapshot: replacementSnapshot,
       cancellation: cancellation,
+      context:
+          replacementContext ??
+          TextReplacementContext(bookId: bookId, bookTitle: title),
+      target: TextReplacementTarget.tts,
+      includeTitle: false,
     );
   }
 
@@ -898,8 +905,77 @@ class SystemTtsPlayback extends ChangeNotifier with WidgetsBindingObserver {
     return _historyWrites;
   }
 
+  ({int start, int end})? _sourceRangeForSpoken(
+    ({int start, int end})? spoken,
+  ) {
+    final display = _displayContent;
+    if (spoken == null || display == null || _text.isEmpty) return null;
+    final source = display.source;
+    final body = source.withoutLeadingTitle(chapter.title);
+    var sourceStart = chapter.title.isEmpty ? 0 : chapter.title.length + 1;
+    var spokenStart = 0;
+    int? mappedStart;
+    int? mappedEnd;
+    var sourceCursor = 0;
+    for (final block in body.blocks) {
+      final sourceLength = block.readerText.length;
+      if (block is ChapterParagraph) {
+        while (sourceCursor < source.blocks.length &&
+            !identical(source.blocks[sourceCursor], block)) {
+          sourceCursor++;
+        }
+        final originalIndex = sourceCursor < source.blocks.length
+            ? sourceCursor++
+            : source.blocks.indexOf(block);
+        if (originalIndex < 0 ||
+            originalIndex >= display.content.blocks.length) {
+          sourceStart += sourceLength + 1;
+          continue;
+        }
+        final shown = display.content.blocks[originalIndex] as ChapterParagraph;
+        final end = spokenStart + shown.text.length;
+        if (mappedStart == null && spoken.start <= end) {
+          final local = (spoken.start - spokenStart).clamp(
+            0,
+            shown.text.length,
+          );
+          mappedStart =
+              sourceStart +
+              (display.paragraphMaps[originalIndex]?.toSource(
+                    local,
+                    bias: TextBoundaryBias.start,
+                  ) ??
+                  local);
+        }
+        if (mappedEnd == null && spoken.end <= end) {
+          final local = (spoken.end - spokenStart).clamp(0, shown.text.length);
+          mappedEnd =
+              sourceStart +
+              (display.paragraphMaps[originalIndex]?.toSource(
+                    local,
+                    bias: TextBoundaryBias.end,
+                  ) ??
+                  local);
+        }
+        spokenStart = end + 1;
+      }
+      sourceStart += sourceLength + 1;
+    }
+    if (mappedStart == null || mappedEnd == null || mappedEnd <= mappedStart) {
+      return null;
+    }
+    return (start: mappedStart, end: mappedEnd);
+  }
+
   void _publish({bool notification = true}) {
     if (closed) return;
+    final spokenRange = sentenceHighlightRange(
+      _text,
+      offset: _offset,
+      pieceStart: _pieceStart,
+      pieceEnd: _pieceEnd,
+      precise: _rangeCapable || _rangeSeen,
+    );
     ListeningSession.instance.update(
       bookId: book.bookId,
       chapterId: chapter.itemId,
@@ -909,13 +985,8 @@ class SystemTtsPlayback extends ChangeNotifier with WidgetsBindingObserver {
       playing: wantPlay && !loading && error == null,
       textProgress: progress,
       textReplacementRevision: book.replacementSnapshot.revision,
-      sentenceRange: sentenceHighlightRange(
-        _text,
-        offset: _offset,
-        pieceStart: _pieceStart,
-        pieceEnd: _pieceEnd,
-        precise: _rangeCapable || _rangeSeen,
-      ),
+      sentenceRange: spokenRange,
+      sentenceSourceRange: _sourceRangeForSpoken(spokenRange),
     );
     if (completed) ListeningSession.instance.markCompleted();
     notifyListeners();
