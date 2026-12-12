@@ -26,6 +26,7 @@ import '../../services/text_replacement_store.dart';
 import '../app_ui/app_ui_scope.dart';
 import '../home/home_design.dart';
 import '../shelf/shelf_cover_image.dart';
+import '../theme_backdrop.dart';
 import 'reader_directory_fast_scroll.dart';
 import 'reader_theme.dart';
 import 'reader_toc_preferences.dart';
@@ -723,6 +724,13 @@ class _ReaderDirectorySheetState extends State<ReaderDirectorySheet>
   Widget build(BuildContext context) {
     final palette = _TocPalette.resolve(context, _preset);
     final theme = _preset.theme(Theme.of(context));
+    final drawerCustomized =
+        ThemeContainerSurface.activeSpecOf(
+          context,
+          'drawer',
+          enabled: !_preset.isEink,
+        ) !=
+        null;
     final content = Theme(
       data: theme.copyWith(
         colorScheme: theme.colorScheme.copyWith(
@@ -732,7 +740,7 @@ class _ReaderDirectorySheetState extends State<ReaderDirectorySheet>
         ),
       ),
       child: Material(
-        color: palette.canvas,
+        color: drawerCustomized ? Colors.transparent : palette.canvas,
         child: LayoutBuilder(
           builder: (context, constraints) {
             final compact =
@@ -831,7 +839,14 @@ class _ReaderDirectorySheetState extends State<ReaderDirectorySheet>
                 ? const ValueKey('reader-directory-compact-side')
                 : null,
             backgroundColor: palette.canvas,
-            body: SafeArea(child: content),
+            body: ThemeBackdrop(
+              child: ThemeContainerSurface(
+                slot: 'drawer',
+                enabled: !_preset.isEink,
+                surfaceColor: palette.canvas,
+                child: SafeArea(child: content),
+              ),
+            ),
           );
   }
 

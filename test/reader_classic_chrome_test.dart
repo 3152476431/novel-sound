@@ -1465,6 +1465,9 @@ void main() {
     );
     await tester.tap(find.byKey(const ValueKey('reader-theme-dark')));
     await pumpReaderAndSettle(tester);
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('reader-more-appearance')),
+    );
     await tester.tap(find.byKey(const ValueKey('reader-more-appearance')));
     await pumpReaderAndSettle(tester);
     expect(

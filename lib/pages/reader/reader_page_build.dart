@@ -2,34 +2,49 @@ part of '../reader_page.dart';
 
 /// Reader scaffold: desktop chrome, surface, toolbar and error view.
 extension _ReaderPageBuild on _ReaderPageState {
-  Widget _buildReadingBackground(BuildContext context) => Stack(
-    fit: StackFit.expand,
-    children: [
-      ColoredBox(
-        // Preserve the opaque reader paper beneath partially transparent
-        // reader-owned images. Package backdrops paint their own opaque veil.
-        color: _displayPreferences.useCustomImage
-            ? _effectivePreset.backgroundColor
-            : _contentBackgroundColor,
-      ),
-      if (!_effectivePreset.isEink)
-        const ThemeBackdrop(child: SizedBox.expand()),
-      if ((_displayPreferences.activeBackgroundType > 0 ||
-              _displayPreferences.useCustomImage) &&
-          _displayPreferences.activeBackgroundPath.isNotEmpty)
-        Opacity(
-          opacity: _displayPreferences.backgroundImageAlpha,
-          child: ReaderCustomBackground(
-            path: _displayPreferences.activeBackgroundPath,
-            fallbackColor: _effectivePreset.backgroundColor,
-            overlayMode: _preferences.customImageOverlayMode,
-            overlayOpacity: _preferences.customImageOverlayOpacity,
-            lightText: _preferences.customImageLightText,
-            onError: _onCustomBackgroundImageError,
-          ),
+  Widget _buildReadingBackground(BuildContext context) {
+    final bgBypassed = _effectivePreset.isEink || _effectivePreset.isOled;
+    final isBuiltInTexture =
+        !bgBypassed && _displayPreferences.activeBackgroundType == 1;
+    final rawPath = bgBypassed ? '' : _displayPreferences.activeBackgroundPath;
+    final resolvedPath = isBuiltInTexture
+        ? (ReaderBackgroundTextures.resolveAssetPath(rawPath) ?? '')
+        : rawPath;
+    final hasImage =
+        !bgBypassed &&
+        (_displayPreferences.activeBackgroundType > 0 ||
+            _displayPreferences.useCustomImage) &&
+        resolvedPath.isNotEmpty;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        ColoredBox(
+          // Preserve the opaque reader paper beneath partially transparent
+          // reader-owned images/textures. Package backdrops paint their own veil.
+          color: hasImage
+              ? _effectivePreset.backgroundColor
+              : _contentBackgroundColor,
         ),
-    ],
-  );
+        if (!_effectivePreset.isEink)
+          const ThemeBackdrop(child: SizedBox.expand()),
+        if (hasImage)
+          Opacity(
+            opacity: _displayPreferences.backgroundImageAlpha,
+            child: ReaderCustomBackground(
+              path: resolvedPath,
+              isAsset: isBuiltInTexture,
+              fallbackColor: _effectivePreset.backgroundColor,
+              overlayMode: _preferences.customImageOverlayMode,
+              overlayOpacity: _displayPreferences.useCustomImage
+                  ? _preferences.customImageOverlayOpacity
+                  : 0,
+              lightText: _preferences.customImageLightText,
+              onError: _onCustomBackgroundImageError,
+            ),
+          ),
+      ],
+    );
+  }
 
   Widget _buildPageBackground(BuildContext context) => Flow(
     delegate: _ReaderBackgroundCrop(

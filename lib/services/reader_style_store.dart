@@ -89,7 +89,7 @@ class ReaderStyleStore extends ChangeNotifier {
     bool references(ReaderPreferences preferences) {
       if (preferences.customImagePath == path) return true;
       for (final suffix in const ['', 'Night', 'EInk']) {
-        if (preferences.style.integer('bgType$suffix') > 0 &&
+        if (preferences.style.integer('bgType$suffix') == 2 &&
             preferences.style.text('bgStr$suffix') == path) {
           return true;
         }

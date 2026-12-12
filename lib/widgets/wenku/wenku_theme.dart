@@ -480,12 +480,12 @@ class _WenkuScopeState extends State<WenkuScope>
           radius: AppStyleTokens.of(context).panelRadius,
         ) ??
         baseTheme;
-    final presentation = outer.extension<ThemePresentation>();
+    final presentation = eink ? null : outer.extension<ThemePresentation>();
     final withTypography = presentation?.typography.apply(themed) ?? themed;
     final theme = withTypography.copyWith(
       extensions: [
         ...withTypography.extensions.values,
-        if (!eink && presentation != null) presentation,
+        ?presentation,
         if (colors != null)
           WenkuTonalColors(
             pageStart: colors.background,
