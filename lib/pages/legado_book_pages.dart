@@ -6,6 +6,7 @@ import '../models/legado_book_source.dart';
 import '../services/legado_book_service.dart';
 import '../services/legado_reader_bridge.dart';
 import '../services/legado_source_store.dart';
+import '../services/legado_webview_client.dart';
 import '../widgets/book_source_switcher.dart';
 import 'legado_source_manager_page.dart';
 
@@ -175,6 +176,34 @@ class _LegadoSourceHomeBodyState extends State<LegadoSourceHomeBody> {
                             builder: (_) => const LegadoSearchPage(),
                           ),
                         );
+                      },
+                    ),
+                    ActionChip(
+                      avatar: const Icon(Icons.public, size: 16),
+                      label: const Text('WebView 验证'),
+                      onPressed: () async {
+                        try {
+                          await LegadoWebViewClient.fetch(
+                            source: src,
+                            url: src.bookSourceUrl,
+                            title: '${src.bookSourceName} · 网页验证',
+                            interactive: true,
+                          );
+                          if (!context.mounted) return;
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                '「${src.bookSourceName}」WebView 验证与独立 Cookie 已同步',
+                              ),
+                            ),
+                          );
+                          if (src.supportsExplore) _initExplore();
+                        } catch (e) {
+                          if (!context.mounted) return;
+                          ScaffoldMessenger.of(
+                            context,
+                          ).showSnackBar(SnackBar(content: Text('$e')));
+                        }
                       },
                     ),
                     ActionChip(
