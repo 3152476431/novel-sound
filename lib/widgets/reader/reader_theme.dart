@@ -260,6 +260,14 @@ extension ReaderThemeColors on ReaderThemePreset {
             outlineVariant: isOled ? const Color(0xFF2E2E34) : null,
           );
     return base.copyWith(
+      extensions: isEink
+          ? [
+              for (final extension in base.extensions.values)
+                if (extension is! ThemePresentation &&
+                    extension is! ThemeColors)
+                  extension,
+            ]
+          : null,
       colorScheme: scheme,
       scaffoldBackgroundColor: backgroundColor,
       // Chip 的半透明选中色绘在默认 Material 画布上，底色也须跟随阅读预设。
@@ -352,8 +360,15 @@ extension ReaderPreferencesThemeColors on ReaderPreferences {
       ? 'Night'
       : '';
 
-  int get activeBackgroundType => style.integer('bgType$styleModeSuffix', -1);
-  String get activeBackgroundPath => activeBackgroundType > 0
+  bool get _bypassesReaderBackground =>
+      themePreset.isEink || themePreset.isOled || einkModeNotifier.value;
+
+  int get activeBackgroundType => _bypassesReaderBackground
+      ? 0
+      : style.integer('bgType$styleModeSuffix', -1);
+  String get activeBackgroundPath => _bypassesReaderBackground
+      ? ''
+      : activeBackgroundType > 0
       ? style.text('bgStr$styleModeSuffix')
       : useCustomImage
       ? customImagePath
@@ -362,6 +377,7 @@ extension ReaderPreferencesThemeColors on ReaderPreferences {
       style.number('bgAlpha', 100).clamp(0, 100) / 100;
 
   Color get effectiveBackgroundColor {
+    if (_bypassesReaderBackground) return themePreset.backgroundColor;
     if (activeBackgroundType == 0) {
       return readerStyleColor(style.values['bgStr$styleModeSuffix']) ??
           themePreset.backgroundColor;
@@ -369,14 +385,13 @@ extension ReaderPreferencesThemeColors on ReaderPreferences {
     if (activeBackgroundPath.isNotEmpty) return Colors.transparent;
     return useCustomImage
         ? Colors.transparent
-        : customBackgroundColor == null ||
-              themePreset.isEink ||
-              themePreset.isOled
+        : customBackgroundColor == null
         ? themePreset.backgroundColor
         : Color(customBackgroundColor!);
   }
 
   Color get effectiveTextColor {
+    if (_bypassesReaderBackground) return themePreset.textColor;
     final configured = readerStyleColor(
       style.values['textColor$styleModeSuffix'],
     );
@@ -384,9 +399,7 @@ extension ReaderPreferencesThemeColors on ReaderPreferences {
     if (useCustomImage) {
       return customImageLightText ? Colors.white : Colors.black;
     }
-    if (customBackgroundColor == null ||
-        themePreset.isEink ||
-        themePreset.isOled) {
+    if (customBackgroundColor == null) {
       return themePreset.textColor;
     }
     final textContrastBackground = activeBackgroundPath.isNotEmpty
@@ -397,11 +410,15 @@ extension ReaderPreferencesThemeColors on ReaderPreferences {
         : Colors.white;
   }
 
-  Color get effectiveAccentColor =>
-      readerStyleColor(style.values['textAccentColor$styleModeSuffix']) ??
-      themePreset.accentColor;
+  Color get effectiveAccentColor => themePreset.isEink || einkModeNotifier.value
+      ? themePreset.accentColor
+      : readerStyleColor(style.values['textAccentColor$styleModeSuffix']) ??
+            themePreset.accentColor;
 
   Color get effectiveTitleColor {
+    if (themePreset.isEink || einkModeNotifier.value) {
+      return themePreset.textColor;
+    }
     final night = themePreset.isDark
         ? readerStyleColor(style.values['titleColorNight'], zeroIsUnset: true)
         : null;
