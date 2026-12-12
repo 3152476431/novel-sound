@@ -22,6 +22,7 @@ import 'settings/reader_settings_widgets.dart';
 import 'settings/reader_turn_settings.dart';
 import 'settings/reader_typography_settings.dart';
 import 'settings/reader_style_colors.dart';
+import 'settings/reader_texture_gallery.dart';
 
 enum ReaderSettingsSection { all, appearance, operations, listening }
 
@@ -349,7 +350,7 @@ class _ReaderAppearanceSheetState
   Future<void> _deleteUnusedBackgroundImage(String path) async {
     if (path.isEmpty || value.customImagePath == path) return;
     for (final suffix in const ['', 'Night', 'EInk']) {
-      if (value.style.integer('bgType$suffix') > 0 &&
+      if (value.style.integer('bgType$suffix') == 2 &&
           value.style.text('bgStr$suffix') == path) {
         return;
       }
@@ -419,6 +420,11 @@ class _ReaderAppearanceSheetState
               const ReaderSettingsDivider(),
               _classicFontSizeRow(),
               _classicBackgroundRow(preset),
+              if (!_backgroundLocked && !preset.isEink)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+                  child: ReaderTextureGallery(value: value, onChanged: _apply),
+                ),
               if (value.useCustomImage && !_backgroundLocked)
                 _customImageSettings(classic: true),
               if (_backgroundLocked) _classicBackgroundLockNotice(preset),
@@ -600,7 +606,9 @@ class _ReaderAppearanceSheetState
     final selected =
         choice == _displayPreset &&
         (_backgroundLocked ||
-            (!value.useCustomImage && value.customBackgroundColor == null));
+            (!value.useCustomImage &&
+                value.activeBackgroundType <= 0 &&
+                value.customBackgroundColor == null));
     return Semantics(
       selected: selected,
       button: true,
@@ -951,6 +959,7 @@ class _ReaderAppearanceSheetState
             children: [
               ReaderStyleColors(
                 value: value,
+                backgroundLocked: _backgroundLocked,
                 onPickImage: widget.onPickBackgroundImage,
                 onChanged: (next) {
                   _apply(next);
@@ -1133,8 +1142,11 @@ class _ReaderAppearanceSheetState
     ],
     'theme' => [
       _adjustment(_backgroundChoices()),
+      if (!_backgroundLocked && !_displayPreset.isEink)
+        _adjustment(ReaderTextureGallery(value: value, onChanged: _apply)),
       ReaderStyleColors(
         value: value,
+        backgroundLocked: _backgroundLocked,
         onChanged: _apply,
         onPickImage: widget.onPickBackgroundImage,
       ),
@@ -1477,6 +1489,7 @@ class _ReaderAppearanceSheetState
                 choice == _displayPreset &&
                 (_backgroundLocked ||
                     (!value.useCustomImage &&
+                        value.activeBackgroundType <= 0 &&
                         value.customBackgroundColor == null)),
             button: true,
             label: '${choice.label}阅读背景',
@@ -1486,6 +1499,7 @@ class _ReaderAppearanceSheetState
                   choice == _displayPreset &&
                   (_backgroundLocked ||
                       (!value.useCustomImage &&
+                          value.activeBackgroundType <= 0 &&
                           value.customBackgroundColor == null)),
               onPressed: _backgroundLocked
                   ? null

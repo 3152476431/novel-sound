@@ -32,6 +32,7 @@ import '../widgets/search/classic_search_scope_bar.dart';
 import '../widgets/search/search_discovery.dart';
 import '../widgets/search/search_media_tile.dart';
 import '../widgets/search/search_score_filter.dart';
+import '../widgets/theme_backdrop.dart';
 import '../widgets/wenku/wenku_ui.dart';
 import 'detail_page.dart';
 import 'search_shuqi.dart';
@@ -1135,20 +1136,24 @@ class _SearchPageState extends State<SearchPage> {
           child: Builder(builder: (context) => _header(context)),
         ),
         child: Builder(
-          builder: (context) => Align(
-            alignment: Alignment.topCenter,
-            child: ConstrainedBox(
-              constraints: BoxConstraints(
-                maxWidth: isWindowsDesktop || TabletLayout.activeOf(context)
-                    ? 1180
-                    : 840,
-              ),
-              // Upstream pads the whole search plane by the tab height, so
-              // the scroll viewport starts below the search capsule and rows
-              // only pass under the segmented tabs.
-              child: Padding(
-                padding: EdgeInsets.only(top: _tabsHeight(context)),
-                child: _content(context, feed),
+          builder: (context) => ThemeContainerSurface(
+            slot: 'search',
+            surfaceColor: Theme.of(context).scaffoldBackgroundColor,
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: isWindowsDesktop || TabletLayout.activeOf(context)
+                      ? 1180
+                      : 840,
+                ),
+                // Upstream pads the whole search plane by the tab height, so
+                // the scroll viewport starts below the search capsule and rows
+                // only pass under the segmented tabs.
+                child: Padding(
+                  padding: EdgeInsets.only(top: _tabsHeight(context)),
+                  child: _content(context, feed),
+                ),
               ),
             ),
           ),
@@ -1774,30 +1779,39 @@ class _SearchPageState extends State<SearchPage> {
           child: _classicSearchField(palette),
         ),
       ),
-      body: Column(
-        children: [
-          ClassicSearchScopeBar(
-            categories: [for (final category in _categories) category.title],
-            selectedIndex: _tabIndex,
-            shuqi: _shuqiSource,
-            onSelectCategory: _selectTab,
-            onSelectSource: _selectSource,
-          ),
-          Expanded(
-            child: Align(
-              alignment: Alignment.topCenter,
-              // 与首页同一个阅读宽度：非 Windows 压到 840dp 并居中。
-              child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxWidth: isWindowsDesktop || TabletLayout.activeOf(context)
-                      ? 1180
-                      : 840,
-                ),
-                child: _classicContent(context, feed),
+      body: ThemeBackdrop(
+        child: ThemeContainerSurface(
+          slot: 'search',
+          surfaceColor: palette.canvas,
+          child: Column(
+            children: [
+              ClassicSearchScopeBar(
+                categories: [
+                  for (final category in _categories) category.title,
+                ],
+                selectedIndex: _tabIndex,
+                shuqi: _shuqiSource,
+                onSelectCategory: _selectTab,
+                onSelectSource: _selectSource,
               ),
-            ),
+              Expanded(
+                child: Align(
+                  alignment: Alignment.topCenter,
+                  // 与首页同一个阅读宽度：非 Windows 压到 840dp 并居中。
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth:
+                          isWindowsDesktop || TabletLayout.activeOf(context)
+                          ? 1180
+                          : 840,
+                    ),
+                    child: _classicContent(context, feed),
+                  ),
+                ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }

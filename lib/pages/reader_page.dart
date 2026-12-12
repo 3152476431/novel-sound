@@ -54,6 +54,7 @@ import '../services/library_store.dart';
 import '../services/listening_session.dart';
 import '../services/reader_device.dart';
 import '../services/reader_background_store.dart';
+import '../services/reader_background_textures.dart';
 import '../services/reader_follow_poll.dart';
 import '../widgets/reader/eink_reading.dart';
 import '../widgets/reader/reader_player_pill.dart';
