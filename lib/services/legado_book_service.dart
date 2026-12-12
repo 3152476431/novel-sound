@@ -492,33 +492,29 @@ class LegadoBookService {
       if (inited.isNotEmpty) body = inited;
     }
 
+    Future<String> safeEval(String r, {bool isUrl = false}) async {
+      if (r.trim().isEmpty) return '';
+      try {
+        return await _rules.evalString(
+          r,
+          content: body,
+          ctx: ctx,
+          isUrl: isUrl,
+        );
+      } catch (_) {
+        return '';
+      }
+    }
+
     return book.copyWith(
-      name: await _rules.evalString(rule.name, content: body, ctx: ctx),
-      author: await _rules.evalString(rule.author, content: body, ctx: ctx),
-      intro: await _rules.evalString(rule.intro, content: body, ctx: ctx),
-      kind: await _rules.evalString(rule.kind, content: body, ctx: ctx),
-      lastChapter: await _rules.evalString(
-        rule.lastChapter,
-        content: body,
-        ctx: ctx,
-      ),
-      coverUrl: await _rules.evalString(
-        rule.coverUrl,
-        content: body,
-        ctx: ctx,
-        isUrl: true,
-      ),
-      wordCount: await _rules.evalString(
-        rule.wordCount,
-        content: body,
-        ctx: ctx,
-      ),
-      tocUrl: await _rules.evalString(
-        rule.tocUrl,
-        content: body,
-        ctx: ctx,
-        isUrl: true,
-      ),
+      name: await safeEval(rule.name),
+      author: await safeEval(rule.author),
+      intro: await safeEval(rule.intro),
+      kind: await safeEval(rule.kind),
+      lastChapter: await safeEval(rule.lastChapter),
+      coverUrl: await safeEval(rule.coverUrl, isUrl: true),
+      wordCount: await safeEval(rule.wordCount),
+      tocUrl: await safeEval(rule.tocUrl, isUrl: true),
     );
   }
 
@@ -588,6 +584,9 @@ class LegadoBookService {
           isUrl: true,
         );
         if (title.isEmpty) continue;
+        if (rule.chapterUrl.trim().isNotEmpty && url.isEmpty) {
+          continue;
+        }
         final resolvedUrl = url.isNotEmpty ? url : resp.url;
         chapters.add(
           LegadoChapterItem(

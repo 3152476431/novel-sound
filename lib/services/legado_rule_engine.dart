@@ -28,6 +28,8 @@ class LegadoRuleEngine {
         baseUrl: baseUrl,
         isUrl: isUrl,
       ),
+      queryElements: (rule, content, baseUrl) =>
+          _evalElementsNoJs(rule, content, baseUrl),
     );
   }
 
@@ -106,7 +108,20 @@ class LegadoRuleEngine {
       final seg = segments[i];
       if (seg.isJs) {
         ctx.result = current;
-        current = await _js.eval(seg.text, ctx);
+        var jsCode = seg.text;
+        if (jsCode.contains('{{@@') && jsCode.contains('}}')) {
+          jsCode = jsCode.replaceAllMapped(RegExp(r'\{\{@@([^}]+)\}\}'), (m) {
+            final rule = (m.group(1) ?? '').trim();
+            final val = evalStringSync(
+              rule,
+              content: current?.toString() ?? '',
+              baseUrl: ctx.baseUrl,
+              variables: ctx.variables,
+            );
+            return val.replaceAll(r'\', r'\\').replaceAll('"', r'\"');
+          });
+        }
+        current = await _js.eval(jsCode, ctx);
       } else if (seg.text.contains('{{') && seg.text.contains('}}')) {
         current = await _resolveTemplateBraces(
           seg.text,
@@ -121,7 +136,10 @@ class LegadoRuleEngine {
           ctx.variables,
           isUrl: isUrl && i == segments.length - 1,
         );
-        current = list.join('\n');
+        final nextIsJs = i + 1 < segments.length && segments[i + 1].isJs;
+        current = (nextIsJs && (list.length > 1 || seg.text.contains('&&')))
+            ? list
+            : list.join('\n');
       }
     }
 
@@ -710,7 +728,20 @@ class LegadoRuleEngine {
     List<String> steps,
   ) {
     List<dom.Element> current = _rootContentElements(doc);
-    for (final step in steps) {
+    for (var i = 0; i < steps.length; i++) {
+      final step = steps[i];
+      if (i == 0 &&
+          (step == 'body' || step == 'tag.body' || step == 'tag.body.0')) {
+        current = doc.body != null ? [doc.body!] : const [];
+        continue;
+      }
+      if (i == 0 &&
+          (step == 'html' || step == 'tag.html' || step == 'tag.html.0')) {
+        current = doc.documentElement != null
+            ? [doc.documentElement!]
+            : const [];
+        continue;
+      }
       final next = <dom.Element>[];
       for (final root in current) {
         next.addAll(_selectStepFromRoot(root, step));
