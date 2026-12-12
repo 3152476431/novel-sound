@@ -197,44 +197,47 @@ mixin _LibraryPageActions on _LibraryPageStateBase {
     if (_importingBook) return;
     final choice = await showModalBottomSheet<String>(
       context: context,
+      isScrollControlled: true,
       useSafeArea: true,
       builder: (sheetContext) => SafeArea(
-        child: Column(
-          key: const ValueKey('local-book-import-sheet'),
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const ListTile(
-              title: Text(
-                '导入本地书籍',
-                style: TextStyle(fontWeight: FontWeight.w600),
+        child: SingleChildScrollView(
+          child: Column(
+            key: const ValueKey('local-book-import-sheet'),
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const ListTile(
+                title: Text(
+                  '导入本地书籍',
+                  style: TextStyle(fontWeight: FontWeight.w600),
+                ),
+                subtitle: Text('支持 TXT / EPUB 批量多选与文件夹扫描导入'),
               ),
-              subtitle: Text('支持 TXT / EPUB 批量多选与文件夹扫描导入'),
-            ),
-            const Divider(height: 1),
-            ListTile(
-              key: const ValueKey('local-import-files'),
-              leading: const Icon(LucideIcons.files),
-              title: const Text('选择文件导入（支持多选）'),
-              subtitle: const Text('选择 1 本或多本 TXT / EPUB 文件'),
-              onTap: () => Navigator.pop(sheetContext, 'files'),
-            ),
-            if (supportsLocalFolderImport)
+              const Divider(height: 1),
               ListTile(
-                key: const ValueKey('local-import-folder'),
-                leading: const Icon(LucideIcons.folder_search),
-                title: const Text('扫描文件夹导入'),
-                subtitle: const Text('递归扫描文件夹内 TXT / EPUB 并自动去重'),
-                onTap: () => Navigator.pop(sheetContext, 'folder'),
+                key: const ValueKey('local-import-files'),
+                leading: const Icon(LucideIcons.files),
+                title: const Text('选择文件导入（支持多选）'),
+                subtitle: const Text('选择 1 本或多本 TXT / EPUB 文件'),
+                onTap: () => Navigator.pop(sheetContext, 'files'),
               ),
-            ListTile(
-              key: const ValueKey('local-import-toc-rules'),
-              leading: const Icon(LucideIcons.list_tree),
-              title: const Text('TXT 目录规则设置'),
-              subtitle: const Text('管理内置/自定义分章正则与 Legado 规则'),
-              onTap: () => Navigator.pop(sheetContext, 'rules'),
-            ),
-            const SizedBox(height: 8),
-          ],
+              if (supportsLocalFolderImport)
+                ListTile(
+                  key: const ValueKey('local-import-folder'),
+                  leading: const Icon(LucideIcons.folder_search),
+                  title: const Text('扫描文件夹导入'),
+                  subtitle: const Text('递归扫描文件夹内 TXT / EPUB 并自动去重'),
+                  onTap: () => Navigator.pop(sheetContext, 'folder'),
+                ),
+              ListTile(
+                key: const ValueKey('local-import-toc-rules'),
+                leading: const Icon(LucideIcons.list_tree),
+                title: const Text('TXT 目录规则设置'),
+                subtitle: const Text('管理内置/自定义分章正则与 Legado 规则'),
+                onTap: () => Navigator.pop(sheetContext, 'rules'),
+              ),
+              const SizedBox(height: 8),
+            ],
+          ),
         ),
       ),
     );

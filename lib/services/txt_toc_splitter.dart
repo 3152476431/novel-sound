@@ -152,6 +152,13 @@ TxtSplitOutcome splitTxtChaptersSync(
           rulePattern: rule.rule,
         );
       }
+    } on FormatException catch (error) {
+      // A title-only TXT has no readable body under the primary rule; never
+      // let an unrelated rule swallow it as plain body text.
+      if (rule.id == TxtTocRule.legacyDefaultId &&
+          error.message == 'TXT 中没有可导入的正文') {
+        rethrow;
+      }
     } catch (_) {
       // Skip broken user rule during auto selection.
     }
