@@ -351,7 +351,7 @@ extension _ReaderPageChapterLoading on _ReaderPageState {
     id: widget.bookId,
     title: widget.title,
     cover: widget.cover,
-    chapters: widget.chapters,
+    chapters: _sourceChapters,
   );
 
   Future<void> _load({

@@ -19,6 +19,7 @@ IconData classicSettingsIcon(String title, IconData fallback) =>
       'OLED 纯黑' => LucideIcons.moon,
       '播放页布局' => LucideIcons.panels_top_left,
       '正文替换' => LucideIcons.replace,
+      '本地 TXT 目录规则' => LucideIcons.list_tree,
       '系统朗读' => LucideIcons.mic,
       '备份与导入' => LucideIcons.database,
       '导出备份' => LucideIcons.hard_drive_download,

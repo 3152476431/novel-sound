@@ -221,6 +221,7 @@ extension _ReaderPageConfiguration on _ReaderPageState {
     if (ImportedBookStore.isLocalBookId(widget.bookId)) {
       final book = await ImportedBookStore.instance.book(widget.bookId);
       _isEpub = book?.format == 'epub';
+      _isLocalTxtBook = book?.format == 'txt';
       _bookAuthor = book?.author ?? _bookAuthor;
     }
     await _loadEpubConfiguration();

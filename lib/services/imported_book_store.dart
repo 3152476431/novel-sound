@@ -5,6 +5,7 @@ import 'dart:isolate';
 import 'dart:math';
 
 import 'package:archive/archive.dart';
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:html/parser.dart' as html_parser;
 import 'package:image/image.dart' as img;
@@ -12,8 +13,11 @@ import 'package:path_provider/path_provider.dart';
 import 'package:xml/xml.dart';
 
 import '../models/media_item.dart';
+import '../models/txt_toc_rule.dart';
 import 'chapter_text_formatter.dart';
 import 'reader_epub_document.dart';
+import 'txt_toc_rule_store.dart';
+import 'txt_toc_splitter.dart';
 
 part 'imported_manifest_cache.dart';
 
@@ -53,6 +57,13 @@ class ImportedBook {
   final List<Chapter> chapters;
   final String directory;
   final String? coverFile;
+  final String? sourceFile;
+  final String? tocRuleId;
+  final String? tocRuleName;
+  final String? tocRulePattern;
+  final String? sourceSha256;
+  final int? sourceByteLength;
+  final String? sourceFileName;
   final List<String> _chapterFiles;
 
   ImportedBook._({
@@ -65,8 +76,17 @@ class ImportedBook {
     required this.coverFile,
     required List<Chapter> chapters,
     required List<String> chapterFiles,
+    this.sourceFile,
+    this.tocRuleId,
+    this.tocRuleName,
+    this.tocRulePattern,
+    this.sourceSha256,
+    this.sourceByteLength,
+    this.sourceFileName,
   }) : chapters = List.unmodifiable(chapters),
        _chapterFiles = List.unmodifiable(chapterFiles);
+
+  List<String> get chapterFiles => _chapterFiles;
 
   /// Absolute path of the stored cover, or null when the book has none.
   ///
@@ -97,12 +117,21 @@ class ImportedBook {
     'format': format,
     'addedAt': addedAt.millisecondsSinceEpoch,
     'cover': coverFile,
+    if (sourceFile != null) 'sourceFile': sourceFile,
+    if (tocRuleId != null) 'tocRuleId': tocRuleId,
+    if (tocRuleName != null) 'tocRuleName': tocRuleName,
+    if (tocRulePattern != null) 'tocRulePattern': tocRulePattern,
+    if (sourceSha256 != null) 'sourceSha256': sourceSha256,
+    if (sourceByteLength != null) 'sourceByteLength': sourceByteLength,
+    if (sourceFileName != null) 'sourceFileName': sourceFileName,
     'chapters': [
       for (var index = 0; index < chapters.length; index++)
         {
           'id': chapters[index].itemId,
           'title': chapters[index].title,
           'file': _chapterFiles[index],
+          if (chapters[index].volumeName.isNotEmpty)
+            'volumeName': chapters[index].volumeName,
         },
     ],
   };
@@ -113,7 +142,12 @@ class ImportedBook {
 class ParsedBookChapter {
   final String title;
   final String text;
-  const ParsedBookChapter({required this.title, required this.text});
+  final String volumeName;
+  const ParsedBookChapter({
+    required this.title,
+    required this.text,
+    this.volumeName = '',
+  });
 }
 
 /// Cover artwork decoded from the source document, in the shape it is stored
@@ -135,6 +169,10 @@ class ParsedImportedBook {
   final ParsedBookCover? cover;
   final List<ParsedBookChapter> chapters;
   final ParsedReaderEpubPublication? epub;
+  final String? normalizedTxtSource;
+  final String? tocRuleId;
+  final String? tocRuleName;
+  final String? tocRulePattern;
 
   ParsedImportedBook({
     required this.title,
@@ -143,7 +181,95 @@ class ParsedImportedBook {
     required List<ParsedBookChapter> chapters,
     this.cover,
     this.epub,
+    this.normalizedTxtSource,
+    this.tocRuleId,
+    this.tocRuleName,
+    this.tocRulePattern,
   }) : chapters = List.unmodifiable(chapters);
+}
+
+@immutable
+class PickedBookDescriptor {
+  const PickedBookDescriptor({
+    required this.token,
+    required this.name,
+    required this.relativePath,
+    this.size = -1,
+  });
+
+  final String token;
+  final String name;
+  final String relativePath;
+  final int size;
+
+  static PickedBookDescriptor? fromMap(Object? raw) {
+    if (raw is! Map) return null;
+    final token = raw['token']?.toString().trim() ?? '';
+    final name = raw['name']?.toString().trim() ?? '';
+    if (token.isEmpty || name.isEmpty) return null;
+    final rel = raw['relativePath']?.toString().trim() ?? name;
+    final size = raw['size'] is num ? (raw['size'] as num).toInt() : -1;
+    return PickedBookDescriptor(
+      token: token,
+      name: name,
+      relativePath: rel.isEmpty ? name : rel,
+      size: size,
+    );
+  }
+}
+
+@immutable
+class PickedBookFolder {
+  const PickedBookFolder({
+    required this.folderName,
+    required this.files,
+    this.truncated = false,
+  });
+
+  final String folderName;
+  final List<PickedBookDescriptor> files;
+  final bool truncated;
+}
+
+@immutable
+class BatchImportProgress {
+  const BatchImportProgress({
+    required this.currentIndex,
+    required this.total,
+    required this.currentName,
+    required this.importedCount,
+    required this.skippedCount,
+    required this.failedCount,
+  });
+
+  final int currentIndex;
+  final int total;
+  final String currentName;
+  final int importedCount;
+  final int skippedCount;
+  final int failedCount;
+}
+
+@immutable
+class BatchImportFailure {
+  const BatchImportFailure({required this.name, required this.reason});
+  final String name;
+  final String reason;
+}
+
+@immutable
+class BatchImportResult {
+  const BatchImportResult({
+    required this.imported,
+    required this.skippedDuplicates,
+    required this.failures,
+    this.cancelled = false,
+  });
+
+  final List<ImportedBook> imported;
+  final List<String> skippedDuplicates;
+  final List<BatchImportFailure> failures;
+  final bool cancelled;
 }
 
 /// Local imported-book persistence. Book text is stored as private chapter
@@ -167,11 +293,66 @@ class ImportedBookStore {
 
   Future<Directory> _root() => _rootFuture ??= _createRoot();
 
-  Future<ImportedBook?> pickAndImport() async {
+  void invalidateCache(String id) => _chapterManifests.remove(id);
+
+  Future<ImportedBook?> pickAndImport({
+    TxtTocRule? tocRule,
+    String? customTocPattern,
+  }) async {
     final selected = await _picker.invokeMapMethod<Object?, Object?>(
       'pickBookFile',
     );
     if (selected == null) return null;
+    return _importPickedPayload(
+      selected,
+      tocRule: tocRule,
+      customTocPattern: customTocPattern,
+    );
+  }
+
+  Future<List<PickedBookDescriptor>?> pickBookFiles() async {
+    final raw = await _picker.invokeMethod<List<Object?>>('pickBookFiles');
+    if (raw == null) return null;
+    final descriptors = [
+      for (final item in raw) ?PickedBookDescriptor.fromMap(item),
+    ];
+    return descriptors.isEmpty ? null : descriptors;
+  }
+
+  Future<PickedBookFolder?> pickBookFolder() async {
+    final raw = await _picker.invokeMapMethod<Object?, Object?>(
+      'pickBookFolder',
+    );
+    if (raw == null) return null;
+    final folderName = raw['folderName']?.toString().trim() ?? '所选文件夹';
+    final truncated = raw['truncated'] == true;
+    final rawFiles = raw['files'];
+    final files = <PickedBookDescriptor>[
+      if (rawFiles is List)
+        for (final item in rawFiles) ?PickedBookDescriptor.fromMap(item),
+    ];
+    return PickedBookFolder(
+      folderName: folderName,
+      files: files,
+      truncated: truncated,
+    );
+  }
+
+  Future<Map<Object?, Object?>?> readPickedBook(String token) => _picker
+      .invokeMapMethod<Object?, Object?>('readPickedBook', {'token': token});
+
+  Future<void> releasePickedBooks() async {
+    try {
+      await _picker.invokeMethod<void>('releasePickedBooks');
+    } catch (_) {}
+  }
+
+  Future<ImportedBook> _importPickedPayload(
+    Map<Object?, Object?> selected, {
+    TxtTocRule? tocRule,
+    String? customTocPattern,
+    List<TxtTocRule>? enabledTocRules,
+  }) async {
     final fileName = selected['name']?.toString() ?? '';
     final decodedText = selected['text'] is String
         ? selected['text'] as String
@@ -196,7 +377,153 @@ class ImportedBookStore {
       bytes: bytes ?? Uint8List(0),
       decodedText: decodedText,
       sourceByteLength: sourceByteLength,
+      tocRule: tocRule,
+      customTocPattern: customTocPattern,
+      enabledTocRules: enabledTocRules,
     );
+  }
+
+  /// Imports a list of picked book descriptors sequentially (keeping peak
+  /// memory bounded to one book at a time), with SHA-256 + title/format
+  /// deduplication, progress callbacks, and cooperative cancellation.
+  Future<BatchImportResult> importBatch(
+    List<PickedBookDescriptor> descriptors, {
+    TxtTocRule? tocRule,
+    bool skipDuplicates = true,
+    void Function(BatchImportProgress progress)? onProgress,
+    bool Function()? isCancelled,
+    Future<void> Function(ImportedBook book)? onBookImported,
+  }) async {
+    await TxtTocRuleStore.instance.load();
+    final enabledRules = TxtTocRuleStore.instance.enabledRules;
+    final effectiveRule =
+        tocRule ??
+        TxtTocRuleStore.instance.ruleById(
+          TxtTocRuleStore.instance.defaultRuleId,
+        );
+
+    final existingBooks = skipDuplicates
+        ? await books()
+        : const <ImportedBook>[];
+    final knownHashes = <String>{
+      for (final b in existingBooks)
+        if (b.sourceSha256 != null && b.sourceSha256!.isNotEmpty)
+          b.sourceSha256!,
+    };
+    final knownLegacyKeys = <(String, String)>{
+      for (final b in existingBooks) (b.title.trim().toLowerCase(), b.format),
+    };
+
+    final imported = <ImportedBook>[];
+    final skipped = <String>[];
+    final failures = <BatchImportFailure>[];
+    var cancelled = false;
+
+    try {
+      for (var i = 0; i < descriptors.length; i++) {
+        if (isCancelled?.call() == true) {
+          cancelled = true;
+          break;
+        }
+        final item = descriptors[i];
+        onProgress?.call(
+          BatchImportProgress(
+            currentIndex: i + 1,
+            total: descriptors.length,
+            currentName: item.name,
+            importedCount: imported.length,
+            skippedCount: skipped.length,
+            failedCount: failures.length,
+          ),
+        );
+        try {
+          if (item.size > _maxBookFileBytes) {
+            throw const FormatException('文件超过 32 MB 上限');
+          }
+          final payload = await readPickedBook(item.token);
+          if (payload == null) {
+            throw const FormatException('无法读取文件内容');
+          }
+          final fileName = payload['name']?.toString().trim().isNotEmpty == true
+              ? payload['name']!.toString().trim()
+              : item.name;
+          final isTxt = fileName.toLowerCase().endsWith('.txt');
+          final decodedText = payload['text'] is String
+              ? payload['text'] as String
+              : null;
+          final rawBytes = payload['bytes'];
+          final bytes = rawBytes is Uint8List
+              ? rawBytes
+              : rawBytes is List<int>
+              ? Uint8List.fromList(rawBytes)
+              : Uint8List(0);
+          final sourceByteLength = payload['byteLength'] is int
+              ? payload['byteLength'] as int
+              : bytes.length;
+
+          if (skipDuplicates) {
+            final hash = _computeSourceSha256(
+              isTxt: isTxt,
+              bytes: bytes,
+              decodedText: decodedText,
+            );
+            final (candidateTitle, _) = splitTitleAndAuthor(
+              _fileTitle(fileName),
+              '',
+            );
+            final legacyKey = (
+              candidateTitle.trim().toLowerCase(),
+              isTxt ? 'txt' : 'epub',
+            );
+            if (knownHashes.contains(hash) ||
+                knownLegacyKeys.contains(legacyKey)) {
+              skipped.add(item.relativePath);
+              continue;
+            }
+          }
+
+          final book = await importBytes(
+            fileName: fileName,
+            bytes: bytes,
+            decodedText: decodedText,
+            sourceByteLength: sourceByteLength,
+            tocRule: effectiveRule,
+            enabledTocRules: enabledRules,
+          );
+          if (book.sourceSha256 != null) knownHashes.add(book.sourceSha256!);
+          knownLegacyKeys.add((book.title.trim().toLowerCase(), book.format));
+          if (onBookImported != null) await onBookImported(book);
+          imported.add(book);
+        } catch (error) {
+          final reason = error is FormatException
+              ? error.message
+              : error.toString().replaceFirst('Exception: ', '');
+          failures.add(
+            BatchImportFailure(name: item.relativePath, reason: reason),
+          );
+        }
+      }
+    } finally {
+      await releasePickedBooks();
+    }
+    return BatchImportResult(
+      imported: imported,
+      skippedDuplicates: skipped,
+      failures: failures,
+      cancelled: cancelled,
+    );
+  }
+
+  static String _computeSourceSha256({
+    required bool isTxt,
+    required Uint8List bytes,
+    String? decodedText,
+  }) {
+    if (isTxt) {
+      final text = decodedText ?? _decodeText(bytes);
+      return sha256.convert(utf8.encode(normalizeTxtSource(text))).toString();
+    }
+    return sha256.convert(bytes).toString();
   }
 
   Future<Directory> _createRoot() async {
@@ -214,6 +541,9 @@ class ImportedBookStore {
     required Uint8List bytes,
     String? decodedText,
     int? sourceByteLength,
+    TxtTocRule? tocRule,
+    String? customTocPattern,
+    List<TxtTocRule>? enabledTocRules,
   }) async {
     if (bytes.isEmpty && decodedText == null) {
       throw const FormatException('文件内容为空');
@@ -223,11 +553,15 @@ class ImportedBookStore {
     if (byteLength > _maxBookFileBytes) {
       throw const FormatException('请选择小于 32 MB 的 TXT 或 EPUB 文件');
     }
+    final rulesForSplit = enabledTocRules ?? TxtTocRule.builtInRules;
     final parsedData = await Isolate.run<Map<String, Object?>>(() {
       final parsed = parseImportedBookBytes(
         fileName: fileName,
         bytes: bytes,
         decodedText: decodedText,
+        tocRule: tocRule,
+        customTocPattern: customTocPattern,
+        enabledTocRules: rulesForSplit,
       );
       return {
         'title': parsed.title,
@@ -236,9 +570,17 @@ class ImportedBookStore {
         'coverBytes': parsed.cover?.bytes,
         'coverExtension': parsed.cover?.extension,
         'epub': parsed.epub?.toTransfer(),
+        'normalizedTxtSource': parsed.normalizedTxtSource,
+        'tocRuleId': parsed.tocRuleId,
+        'tocRuleName': parsed.tocRuleName,
+        'tocRulePattern': parsed.tocRulePattern,
         'chapters': [
           for (final chapter in parsed.chapters)
-            {'title': chapter.title, 'text': chapter.text},
+            {
+              'title': chapter.title,
+              'text': chapter.text,
+              'volumeName': chapter.volumeName,
+            },
         ],
       };
     });
@@ -250,6 +592,10 @@ class ImportedBookStore {
       epub: parsedData['epub'] is Map
           ? ParsedReaderEpubPublication.fromTransfer(parsedData['epub'] as Map)
           : null,
+      normalizedTxtSource: parsedData['normalizedTxtSource'] as String?,
+      tocRuleId: parsedData['tocRuleId'] as String?,
+      tocRuleName: parsedData['tocRuleName'] as String?,
+      tocRulePattern: parsedData['tocRulePattern'] as String?,
       cover: coverBytes is Uint8List
           ? ParsedBookCover(
               bytes: coverBytes,
@@ -261,6 +607,7 @@ class ImportedBookStore {
           ParsedBookChapter(
             title: (chapter as Map)['title']! as String,
             text: chapter['text']! as String,
+            volumeName: chapter['volumeName'] as String? ?? '',
           ),
       ],
     );
@@ -282,7 +629,7 @@ class ImportedBookStore {
           Chapter(
             itemId: '$id:chapter:$index',
             title: source.title,
-            volumeName: '',
+            volumeName: source.volumeName,
           ),
         );
       }
@@ -295,7 +642,17 @@ class ImportedBookStore {
         ).writeAsBytes(cover.bytes, flush: true);
         coverFile = name;
       }
-      if (parsed.format == 'epub') {
+      String? sourceFile;
+      String? sourceSha256;
+      if (parsed.format == 'txt' && parsed.normalizedTxtSource != null) {
+        sourceFile = 'source.txt';
+        final txtBytes = utf8.encode(parsed.normalizedTxtSource!);
+        sourceSha256 = sha256.convert(txtBytes).toString();
+        await File(
+          '${staging.path}${Platform.pathSeparator}$sourceFile',
+        ).writeAsBytes(txtBytes, flush: true);
+      } else if (parsed.format == 'epub') {
+        sourceSha256 = sha256.convert(bytes).toString();
         final source = File(
           '${staging.path}${Platform.pathSeparator}source.epub',
         );
@@ -323,6 +680,13 @@ class ImportedBookStore {
         addedAt: DateTime.now(),
         directory: target.path,
         coverFile: coverFile,
+        sourceFile: sourceFile,
+        tocRuleId: parsed.tocRuleId,
+        tocRuleName: parsed.tocRuleName,
+        tocRulePattern: parsed.tocRulePattern,
+        sourceSha256: sourceSha256,
+        sourceByteLength: byteLength,
+        sourceFileName: fileName,
         chapters: chapters,
         chapterFiles: files,
       );
@@ -337,6 +701,135 @@ class ImportedBookStore {
       // A re-import can reuse an id; never let that read a stale catalogue.
       _chapterManifests.remove(id);
       return book;
+    } catch (_) {
+      if (await staging.exists()) await staging.delete(recursive: true);
+      rethrow;
+    }
+  }
+
+  /// Reads the full normalized UTF-8 source text of an imported TXT book.
+  /// Historical TXT books predating `source.txt` are reconstructed cleanly from
+  /// their stored `chapter_*.txt` files in manifest order.
+  Future<String> readTxtSource(String id) async {
+    final record = await book(id);
+    if (record == null || record.format != 'txt') {
+      throw const FormatException('仅支持对本地 TXT 书籍重切目录');
+    }
+    final sourcePath = '${record.directory}${Platform.pathSeparator}source.txt';
+    final sourceFile = File(sourcePath);
+    if (await sourceFile.exists()) {
+      final text = await sourceFile.readAsString(encoding: utf8);
+      if (text.trim().isNotEmpty) return text;
+    }
+    final parts = <String>[];
+    for (final name in record._chapterFiles) {
+      final file = File('${record.directory}${Platform.pathSeparator}$name');
+      if (await file.exists()) {
+        final content = (await file.readAsString(encoding: utf8)).trim();
+        if (content.isNotEmpty) parts.add(content);
+      }
+    }
+    final reconstructed = parts.join('\n\n').trim();
+    if (reconstructed.isEmpty) throw const FormatException('本地 TXT 正文不可用');
+    return reconstructed;
+  }
+
+  /// Atomically rewrites a TXT book's chapter files and `book.json` using the
+  /// newly split chapters while keeping `bookId`, `addedAt`, and cover intact.
+  Future<ImportedBook> replaceTxtChapters({
+    required String bookId,
+    required String normalizedSource,
+    required TxtSplitOutcome split,
+  }) async {
+    final existing = await book(bookId);
+    if (existing == null || existing.format != 'txt') {
+      throw const FormatException('找不到目标本地 TXT 书籍');
+    }
+    if (split.chapters.isEmpty) {
+      throw const FormatException('新规则未切分出有效章节');
+    }
+    final root = await _root();
+    final bookDir = Directory('${root.path}${Platform.pathSeparator}$bookId');
+    final staging = Directory(
+      '${root.path}${Platform.pathSeparator}.$bookId.resplit.${DateTime.now().microsecondsSinceEpoch}.tmp',
+    );
+    final backupDir = Directory(
+      '${root.path}${Platform.pathSeparator}.$bookId.resplit.bak.${DateTime.now().microsecondsSinceEpoch}',
+    );
+    await staging.create(recursive: true);
+    try {
+      final chapters = <Chapter>[];
+      final files = <String>[];
+      for (var i = 0; i < split.chapters.length; i++) {
+        final ch = split.chapters[i];
+        final name = 'chapter_${i.toString().padLeft(5, '0')}.txt';
+        await File(
+          '${staging.path}${Platform.pathSeparator}$name',
+        ).writeAsString(ch.text, encoding: utf8, flush: true);
+        files.add(name);
+        chapters.add(
+          Chapter(
+            itemId: '$bookId:chapter:$i',
+            title: ch.title,
+            volumeName: ch.volumeName,
+          ),
+        );
+      }
+      final sourceBytes = utf8.encode(normalizedSource);
+      await File(
+        '${staging.path}${Platform.pathSeparator}source.txt',
+      ).writeAsBytes(sourceBytes, flush: true);
+      if (existing.coverFile != null) {
+        final oldCover = File(
+          '${bookDir.path}${Platform.pathSeparator}${existing.coverFile}',
+        );
+        if (await oldCover.exists()) {
+          await oldCover.copy(
+            '${staging.path}${Platform.pathSeparator}${existing.coverFile}',
+          );
+        }
+      }
+      final updated = ImportedBook._(
+        id: existing.id,
+        title: existing.title,
+        author: existing.author,
+        format: existing.format,
+        addedAt: existing.addedAt,
+        directory: bookDir.path,
+        coverFile: existing.coverFile,
+        sourceFile: 'source.txt',
+        tocRuleId: split.ruleId,
+        tocRuleName: split.ruleName,
+        tocRulePattern: split.rulePattern,
+        sourceSha256:
+            existing.sourceSha256 ?? sha256.convert(sourceBytes).toString(),
+        sourceByteLength: existing.sourceByteLength ?? sourceBytes.length,
+        sourceFileName: existing.sourceFileName,
+        chapters: chapters,
+        chapterFiles: files,
+      );
+      await File(
+        '${staging.path}${Platform.pathSeparator}book.json',
+      ).writeAsString(
+        jsonEncode(updated._toManifest()),
+        encoding: utf8,
+        flush: true,
+      );
+      await bookDir.rename(backupDir.path);
+      try {
+        await staging.rename(bookDir.path);
+      } catch (_) {
+        // Roll back directory swap on failure.
+        if (await backupDir.exists() && !await bookDir.exists()) {
+          await backupDir.rename(bookDir.path);
+        }
+        rethrow;
+      }
+      if (await backupDir.exists()) {
+        await backupDir.delete(recursive: true);
+      }
+      _chapterManifests.remove(bookId);
+      return updated;
     } catch (_) {
       if (await staging.exists()) await staging.delete(recursive: true);
       rethrow;
@@ -495,74 +988,59 @@ ParsedImportedBook parseImportedBookBytes({
   required String fileName,
   required Uint8List bytes,
   String? decodedText,
+  TxtTocRule? tocRule,
+  String? customTocPattern,
+  List<TxtTocRule> enabledTocRules = TxtTocRule.builtInRules,
 }) {
   final extension = fileName.toLowerCase().split('.').last;
   final title = _fileTitle(fileName);
   if (extension == 'txt') {
     final text = decodedText ?? _decodeText(bytes);
-    return _parseTxt(title, text);
+    return _parseTxt(
+      title,
+      text,
+      tocRule: tocRule,
+      customTocPattern: customTocPattern,
+      enabledTocRules: enabledTocRules,
+    );
   }
   if (extension == 'epub') return _parseEpub(title, bytes);
   throw const FormatException('仅支持 TXT 和 EPUB 文件');
 }
 
-ParsedImportedBook _parseTxt(String fileTitle, String source) {
-  final normalized = source
-      .replaceAll('\r\n', '\n')
-      .replaceAll('\r', '\n')
-      .replaceAll('\u0000', '')
-      .replaceAll('\f', '\n\n')
-      .trim();
-  if (normalized.isEmpty) throw const FormatException('TXT 正文为空');
-  final lines = normalized.split('\n');
-  final headingPattern = RegExp(
-    r'^\s*(?:第[0-9０-９零〇一二三四五六七八九十百千万两]+[章节回卷部集篇].*|'
-    r'[0-9]{1,5}[.、 ]+\S.*|'
-    r'卷[0-9０-９零〇一二三四五六七八九十百千万两]+.*|'
-    r'序章|序言|楔子|前言|后记|尾声|番外(?:第.*)?|正文)\s*$',
+ParsedImportedBook _parseTxt(
+  String fileTitle,
+  String source, {
+  TxtTocRule? tocRule,
+  String? customTocPattern,
+  List<TxtTocRule> enabledTocRules = TxtTocRule.builtInRules,
+}) {
+  final normalized = normalizeTxtSource(source);
+  final split = splitTxtChaptersSync(
+    normalized,
+    explicitRule: tocRule,
+    customPattern: customTocPattern,
+    enabledRules: enabledTocRules,
+    maxChapters: _maxImportedChapters,
   );
-  final headings = <int>[];
-  for (var index = 0; index < lines.length; index++) {
-    final line = lines[index].trim();
-    if (line.isNotEmpty &&
-        line.length <= 100 &&
-        headingPattern.hasMatch(line)) {
-      headings.add(index);
-    }
-    if (headings.length > _maxImportedChapters) {
-      throw const FormatException('章节数量超过支持上限');
-    }
-  }
-
-  final chapters = <ParsedBookChapter>[];
-  if (headings.length > 1) {
-    for (var index = 0; index < headings.length; index++) {
-      final start = headings[index];
-      final end = index + 1 < headings.length
-          ? headings[index + 1]
-          : lines.length;
-      final content = lines.sublist(start, end).join('\n').trim();
-      if (content.isEmpty) continue;
-      final title = lines[start].trim();
-      // 只有标题、没有正文的章节（如文件开头的目录页条目）会让阅读器
-      // 报“正文为空”，直接丢弃，保留后面带正文的同名真章节。
-      if (content == title) continue;
-      chapters.add(ParsedBookChapter(title: title, text: content));
-    }
-  } else {
-    final chapterTitle = headings.isEmpty ? '正文' : lines[headings.first].trim();
-    // 整本只有标题一行时，没有可读正文，交给下面的空检查报错。
-    if (normalized != chapterTitle) {
-      chapters.add(ParsedBookChapter(title: chapterTitle, text: normalized));
-    }
-  }
-  if (chapters.isEmpty) throw const FormatException('TXT 中没有可导入的正文');
+  final chapters = [
+    for (final ch in split.chapters)
+      ParsedBookChapter(
+        title: ch.title,
+        text: ch.text,
+        volumeName: ch.volumeName,
+      ),
+  ];
   final (cleanedTitle, cleanedAuthor) = splitTitleAndAuthor(fileTitle, '');
   return ParsedImportedBook(
     title: cleanedTitle,
     author: cleanedAuthor,
     format: 'txt',
     chapters: chapters,
+    normalizedTxtSource: normalized,
+    tocRuleId: split.ruleId,
+    tocRuleName: split.ruleName,
+    tocRulePattern: split.rulePattern,
   );
 }
 

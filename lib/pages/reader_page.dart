@@ -35,6 +35,7 @@ import '../services/player_history.dart';
 import '../services/video_catalogue.dart';
 import '../widgets/reader/reader_video_button.dart';
 import '../widgets/reader/reader_listen_button.dart';
+import '../widgets/reader/txt_toc_resplit_sheet.dart';
 import 'player_page.dart';
 import '../services/api_client.dart';
 import '../services/app_theme.dart';
@@ -50,6 +51,7 @@ import '../services/chapter_text_formatter.dart';
 import '../services/text_replacement_engine.dart';
 import '../services/text_replacement_store.dart';
 import '../services/imported_book_store.dart';
+import '../services/local_txt_resplitter.dart';
 import '../services/library_store.dart';
 import '../services/listening_session.dart';
 import '../services/reader_device.dart';
@@ -431,7 +433,8 @@ class _ReaderPageState extends State<ReaderPage>
   @override
   void initState() {
     super.initState();
-    _chapters = widget.chapters;
+    _sourceChapters = widget.chapters;
+    _chapters = _sourceChapters;
     _index = _chapters.isEmpty
         ? 0
         : widget.startIndex.clamp(0, _chapters.length - 1);
@@ -478,7 +481,7 @@ class _ReaderPageState extends State<ReaderPage>
     _bookmarkStore.changes.addListener(_refreshPageBookmarks);
     unawaited(_refreshPageBookmarks());
     _preferencesFuture = _loadPreferences();
-    if (widget.chapters.isEmpty) {
+    if (_sourceChapters.isEmpty) {
       _loading = false;
       _error = '暂无可阅读章节';
     } else {
@@ -502,6 +505,7 @@ class _ReaderPageState extends State<ReaderPage>
         oldWidget.chapters.isEmpty) {
       return;
     }
+    _sourceChapters = widget.chapters;
     _catalogFuture = null;
     _tocCachedIdsFuture = null;
     _tocAiStatusesFuture = null;
@@ -703,7 +707,7 @@ class _ReaderPageState extends State<ReaderPage>
 
   @override
   Widget build(BuildContext context) {
-    if (widget.chapters.isEmpty) {
+    if (_sourceChapters.isEmpty) {
       return Scaffold(
         appBar: AppBar(title: Text(widget.title)),
         body: _errorView(),

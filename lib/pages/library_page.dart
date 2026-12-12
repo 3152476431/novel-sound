@@ -30,6 +30,7 @@ import '../services/connectivity_status.dart';
 import '../services/desktop_platform.dart';
 import '../services/imported_book_store.dart';
 import '../services/last_read_launcher.dart';
+import '../services/platform_capabilities.dart';
 import '../services/haptic_preferences.dart';
 import '../services/library_store.dart';
 import '../services/media_history_store.dart';
@@ -71,6 +72,7 @@ import 'cached_book_reader.dart';
 import 'library_cached_view.dart';
 import 'detail_page.dart';
 import 'search_page.dart';
+import 'txt_toc_rules_page.dart';
 
 part 'library_classic_chrome.dart';
 part 'library_classic_views.dart';
