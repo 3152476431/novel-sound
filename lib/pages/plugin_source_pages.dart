@@ -1,7 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../services/app_style_tokens.dart';
 import '../services/plugin_manager.dart';
+import '../services/plugin_media_router.dart';
 import '../widgets/book_source_switcher.dart';
+import '../widgets/home/home_archive.dart';
+import '../widgets/home/home_design.dart';
+import '../widgets/home/home_media_card.dart';
+import '../widgets/home/home_shelf.dart';
 import '../widgets/plugin_capability_degraded.dart';
 import 'plugin_novel_pages.dart';
 
@@ -49,11 +55,20 @@ const List<PluginMediaChannel> kPluginMediaChannels = [
   ),
 ];
 
-/// Home feed body rendered when a first-class plugin book source is active.
+/// Home feed body rendered when a first-class WASM plugin book source is active.
+/// Reuses the built-in [HomeMediaCard] + [homeShelfDelegate] grid layout so
+/// covers, authors, heat/scores, and tags match the built-in store seamlessly.
 class PluginSourceHomeBody extends StatefulWidget {
-  const PluginSourceHomeBody({super.key, required this.plugin});
+  const PluginSourceHomeBody({super.key, required this.plugin, this.loader});
 
   final InstalledPlugin plugin;
+
+  /// Optional test loader to inject synthetic/partial items without FFI.
+  final Future<List<PluginDiscoverItem>> Function(
+    InstalledPlugin plugin,
+    String channel,
+  )?
+  loader;
 
   @override
   State<PluginSourceHomeBody> createState() => _PluginSourceHomeBodyState();
@@ -114,10 +129,12 @@ class _PluginSourceHomeBodyState extends State<PluginSourceHomeBody> {
       _error = null;
     });
     try {
-      final list = await PluginManager.instance.home(
-        widget.plugin,
-        channel: _channel.id,
-      );
+      final list = widget.loader != null
+          ? await widget.loader!(widget.plugin, _channel.id)
+          : await PluginManager.instance.home(
+              widget.plugin,
+              channel: _channel.id,
+            );
       if (!mounted) return;
       setState(() {
         _items = list;
@@ -135,7 +152,7 @@ class _PluginSourceHomeBodyState extends State<PluginSourceHomeBody> {
   Widget _buildChannelStrip() {
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+      padding: const EdgeInsets.fromLTRB(homeGutter, 6, homeGutter, 4),
       child: Row(
         children: [
           for (var i = 0; i < kPluginMediaChannels.length; i++) ...[
@@ -191,60 +208,72 @@ class _PluginSourceHomeBodyState extends State<PluginSourceHomeBody> {
         ),
       );
     } else {
-      content = RefreshIndicator(
-        onRefresh: _load,
-        child: ListView.separated(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
-          itemCount: _items.length + 1,
-          separatorBuilder: (_, _) => const SizedBox(height: 8),
-          itemBuilder: (context, index) {
-            if (index == 0) {
-              return _PluginSourceBanner(plugin: widget.plugin);
-            }
-            final item = _items[index - 1];
-            return Card(
-              margin: EdgeInsets.zero,
-              child: ListTile(
-                leading: CircleAvatar(child: Icon(_channel.icon, size: 18)),
-                title: Text(
-                  item.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+      final kind = pluginChannelToKind(_channel.id);
+      final tokens = AppStyleTokens.of(context);
+      final classic = tokens.isClassic;
+      final radius = classic ? 12.0 : tokens.coverRadius;
+      content = LayoutBuilder(
+        builder: (context, constraints) {
+          final gridWidth = (constraints.maxWidth - homeGutter * 2).clamp(
+            200.0,
+            double.infinity,
+          );
+          final cardWidth = homeShelfCardWidth(context, gridWidth);
+          return RefreshIndicator(
+            onRefresh: _load,
+            child: CustomScrollView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              slivers: [
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(
+                    homeGutter,
+                    8,
+                    homeGutter,
+                    12,
+                  ),
+                  sliver: SliverToBoxAdapter(
+                    child: _PluginSourceBanner(plugin: widget.plugin),
+                  ),
                 ),
-                subtitle: Text(
-                  [
-                    if (item.author.isNotEmpty) item.author,
-                    if (item.category.isNotEmpty) item.category,
-                    if (item.intro.isNotEmpty) item.intro,
-                  ].join(' · '),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () {
-                  if (!widget.plugin.supportsDetail) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text('当前书源「${widget.plugin.name}」未声明「详情」能力'),
-                      ),
-                    );
-                    return;
-                  }
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => PluginNovelDetailPage(
-                        plugin: widget.plugin,
-                        bookId: item.bookId,
-                        initialTitle: item.title,
-                      ),
+                if (_items.isEmpty)
+                  const SliverFillRemaining(
+                    hasScrollBody: false,
+                    child: Center(child: Text('当前频道暂无内容')),
+                  )
+                else
+                  SliverPadding(
+                    padding: const EdgeInsets.symmetric(horizontal: homeGutter),
+                    sliver: SliverGrid(
+                      gridDelegate: homeShelfDelegate(context, gridWidth),
+                      delegate: SliverChildBuilderDelegate((context, index) {
+                        final raw = _items[index];
+                        final media = raw.toMediaItem(
+                          kind: kind,
+                          source: widget.plugin.id,
+                        );
+                        return HomeMediaCard(
+                          item: media,
+                          coverWidth: cardWidth,
+                          radius: radius,
+                          titleSize: classic ? 15 : homeCardTitleSize,
+                          archiveCode: classic ? null : homeFileCode(media),
+                          onTap: () => openPluginMediaCard(
+                            context,
+                            plugin: widget.plugin,
+                            item: raw,
+                            channelId: _channel.id,
+                          ),
+                        );
+                      }, childCount: _items.length),
                     ),
-                  );
-                },
-              ),
-            );
-          },
-        ),
+                  ),
+                SliverToBoxAdapter(
+                  child: SizedBox(height: homeBottomClearance(context)),
+                ),
+              ],
+            ),
+          );
+        },
       );
     }
 
@@ -265,13 +294,14 @@ class _PluginSourceBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
+    final palette = HomePalette.of(context);
     final caps = plugin.capabilityLabels.join(' / ');
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
-        color: cs.primaryContainer.withValues(alpha: 0.4),
+        color: palette.surface,
         borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: palette.line),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -283,13 +313,15 @@ class _PluginSourceBanner extends StatelessWidget {
                     ? Icons.verified_outlined
                     : Icons.extension_outlined,
                 size: 18,
-                color: cs.primary,
+                color: Theme.of(context).colorScheme.primary,
               ),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
                   '当前书源：${plugin.name}（v${plugin.version}）· $caps',
-                  style: Theme.of(context).textTheme.bodySmall,
+                  style: Theme.of(
+                    context,
+                  ).textTheme.bodySmall?.copyWith(color: palette.ink),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -314,7 +346,7 @@ class _PluginSourceBanner extends StatelessWidget {
                 onPressed: () {
                   Navigator.push(
                     context,
-                    MaterialPageRoute(
+                    MaterialPageRoute<void>(
                       builder: (_) => plugin.supportsSearch
                           ? PluginNovelSearchPage(plugin: plugin)
                           : PluginSourceSearchDegradedPage(plugin: plugin),
@@ -333,7 +365,7 @@ class _PluginSourceBanner extends StatelessWidget {
                 onPressed: () {
                   Navigator.push(
                     context,
-                    MaterialPageRoute(
+                    MaterialPageRoute<void>(
                       builder: (_) => PluginSourceCategoryPage(plugin: plugin),
                     ),
                   );
@@ -350,7 +382,7 @@ class _PluginSourceBanner extends StatelessWidget {
                 onPressed: () {
                   Navigator.push(
                     context,
-                    MaterialPageRoute(
+                    MaterialPageRoute<void>(
                       builder: (_) => PluginSourceRankPage(plugin: plugin),
                     ),
                   );
@@ -365,6 +397,7 @@ class _PluginSourceBanner extends StatelessWidget {
 }
 
 /// Category page routed from HomePage when a plugin book source is active.
+/// Uses a clean responsive category tile grid matching the built-in style.
 class PluginSourceCategoryPage extends StatefulWidget {
   const PluginSourceCategoryPage({super.key, required this.plugin});
 
@@ -411,7 +444,9 @@ class _PluginSourceCategoryPageState extends State<PluginSourceCategoryPage> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = HomePalette.of(context);
     return Scaffold(
+      backgroundColor: palette.canvas,
       appBar: AppBar(title: Text('${widget.plugin.name} · 分类')),
       body: !widget.plugin.supportsCategories
           ? PluginCapabilityDegradedView(
@@ -432,29 +467,81 @@ class _PluginSourceCategoryPageState extends State<PluginSourceCategoryPage> {
                 ],
               ),
             )
-          : ListView.separated(
-              padding: const EdgeInsets.all(16),
-              itemCount: _categories.length,
-              separatorBuilder: (_, _) => const SizedBox(height: 8),
-              itemBuilder: (_, index) {
-                final cat = _categories[index];
-                return Card(
-                  margin: EdgeInsets.zero,
-                  child: ListTile(
-                    title: Text(cat.name),
-                    subtitle: cat.count > 0 ? Text('${cat.count} 部作品') : null,
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () {
-                      if (!widget.plugin.supportsSearch) return;
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) =>
-                              PluginNovelSearchPage(plugin: widget.plugin),
-                        ),
-                      );
-                    },
+          : LayoutBuilder(
+              builder: (context, constraints) {
+                final cols = constraints.maxWidth >= 900
+                    ? 5
+                    : (constraints.maxWidth >= 600 ? 4 : 3);
+                return GridView.builder(
+                  padding: const EdgeInsets.all(homeGutter),
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: cols,
+                    mainAxisSpacing: 10,
+                    crossAxisSpacing: 10,
+                    childAspectRatio: 2.35,
                   ),
+                  itemCount: _categories.length,
+                  itemBuilder: (_, index) {
+                    final cat = _categories[index];
+                    return Material(
+                      color: palette.surface,
+                      borderRadius: BorderRadius.circular(10),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(10),
+                        onTap: () {
+                          if (!widget.plugin.supportsSearch) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  '当前书源「${widget.plugin.name}」未声明「搜索」能力',
+                                ),
+                              ),
+                            );
+                            return;
+                          }
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute<void>(
+                              builder: (_) => PluginNovelSearchPage(
+                                plugin: widget.plugin,
+                                initialQuery: cat.name,
+                              ),
+                            ),
+                          );
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: palette.line),
+                          ),
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Text(
+                                cat.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: palette.ink,
+                                ),
+                              ),
+                              if (cat.count > 0)
+                                Text(
+                                  '${cat.count} 本',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: palette.muted,
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                  },
                 );
               },
             ),
@@ -463,10 +550,13 @@ class _PluginSourceCategoryPageState extends State<PluginSourceCategoryPage> {
 }
 
 /// Rankings page routed from HomePage when a plugin book source is active.
+/// Renders built-in-style rank cards with cover artwork, rank medal, author,
+/// heat/score, category/tag pills, and synopsis excerpt.
 class PluginSourceRankPage extends StatefulWidget {
-  const PluginSourceRankPage({super.key, required this.plugin});
+  const PluginSourceRankPage({super.key, required this.plugin, this.loader});
 
   final InstalledPlugin plugin;
+  final Future<List<PluginRankItem>> Function(InstalledPlugin plugin)? loader;
 
   @override
   State<PluginSourceRankPage> createState() => _PluginSourceRankPageState();
@@ -491,7 +581,9 @@ class _PluginSourceRankPageState extends State<PluginSourceRankPage> {
       _error = null;
     });
     try {
-      final list = await PluginManager.instance.rankings(widget.plugin);
+      final list = widget.loader != null
+          ? await widget.loader!(widget.plugin)
+          : await PluginManager.instance.rankings(widget.plugin);
       if (!mounted) return;
       setState(() {
         _items = list;
@@ -506,9 +598,18 @@ class _PluginSourceRankPageState extends State<PluginSourceRankPage> {
     }
   }
 
+  Color _rankBadgeColor(int rank, HomePalette palette) => switch (rank) {
+    1 => const Color(0xFFD93829),
+    2 => const Color(0xFFE67E22),
+    3 => const Color(0xFFD4A017),
+    _ => palette.muted.withValues(alpha: 0.72),
+  };
+
   @override
   Widget build(BuildContext context) {
+    final palette = HomePalette.of(context);
     return Scaffold(
+      backgroundColor: palette.canvas,
       appBar: AppBar(title: Text('${widget.plugin.name} · 榜单')),
       body: !widget.plugin.supportsRankings
           ? PluginCapabilityDegradedView(
@@ -530,37 +631,162 @@ class _PluginSourceRankPageState extends State<PluginSourceRankPage> {
               ),
             )
           : ListView.separated(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.all(homeGutter),
               itemCount: _items.length,
-              separatorBuilder: (_, _) => const SizedBox(height: 8),
+              separatorBuilder: (_, _) => const SizedBox(height: 10),
               itemBuilder: (_, index) {
                 final item = _items[index];
-                return Card(
-                  margin: EdgeInsets.zero,
-                  child: ListTile(
-                    leading: CircleAvatar(child: Text('${item.rank}')),
-                    title: Text(item.title),
-                    subtitle: Text(
-                      [
-                        if (item.author.isNotEmpty) item.author,
-                        if (item.category.isNotEmpty) item.category,
-                        if (item.score.isNotEmpty) item.score,
-                      ].join(' · '),
-                    ),
-                    trailing: const Icon(Icons.chevron_right),
+                final discover = item.toDiscoverItem();
+                final media = discover.toMediaItem(source: widget.plugin.id);
+                final badgeColor = _rankBadgeColor(item.rank, palette);
+                return Material(
+                  color: palette.surface,
+                  borderRadius: BorderRadius.circular(12),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(12),
                     onTap: () {
                       if (!widget.plugin.supportsDetail) return;
                       Navigator.push(
                         context,
-                        MaterialPageRoute(
+                        MaterialPageRoute<void>(
                           builder: (_) => PluginNovelDetailPage(
                             plugin: widget.plugin,
                             bookId: item.bookId,
                             initialTitle: item.title,
+                            initialItem: discover,
                           ),
                         ),
                       );
                     },
+                    child: Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: palette.line),
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Stack(
+                            children: [
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(8),
+                                child: SizedBox(
+                                  width: 68,
+                                  height: 92,
+                                  child: StoryCover(
+                                    item: media,
+                                    cacheWidth: 204,
+                                  ),
+                                ),
+                              ),
+                              Positioned(
+                                top: 0,
+                                left: 0,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: badgeColor,
+                                    borderRadius: const BorderRadius.only(
+                                      topLeft: Radius.circular(8),
+                                      bottomRight: Radius.circular(8),
+                                    ),
+                                  ),
+                                  child: Text(
+                                    '${item.rank}',
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  item.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w600,
+                                    color: palette.ink,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  [
+                                    if (item.author.isNotEmpty) item.author,
+                                    if (item.category.isNotEmpty) item.category,
+                                    if (item.score.isNotEmpty) item.score,
+                                  ].join(' · '),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: palette.muted,
+                                  ),
+                                ),
+                                if (item.intro.isNotEmpty) ...[
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    item.intro,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      height: 1.35,
+                                      color: palette.muted,
+                                    ),
+                                  ),
+                                ],
+                                if (item.tags.isNotEmpty) ...[
+                                  const SizedBox(height: 6),
+                                  Wrap(
+                                    spacing: 6,
+                                    runSpacing: 4,
+                                    children: [
+                                      for (final tag in item.tags.take(3))
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 6,
+                                            vertical: 2,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: palette.canvas,
+                                            borderRadius: BorderRadius.circular(
+                                              6,
+                                            ),
+                                            border: Border.all(
+                                              color: palette.line,
+                                            ),
+                                          ),
+                                          child: Text(
+                                            tag,
+                                            style: TextStyle(
+                                              fontSize: 10.5,
+                                              color: palette.muted,
+                                            ),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
                 );
               },
