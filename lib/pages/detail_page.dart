@@ -24,10 +24,13 @@ import '../services/chapter_cache_store.dart';
 import '../services/chapter_download.dart';
 import '../services/reader_chapter_order.dart';
 import '../services/connectivity_status.dart';
+import '../services/legado_reader_bridge.dart';
 import '../services/library_store.dart';
 import '../services/media_history_store.dart';
 import '../services/player_history.dart';
 import '../services/platform_capabilities.dart';
+import '../services/plugin_manager.dart';
+import '../services/plugin_media_router.dart';
 import '../services/reader_history.dart';
 import '../services/shelf_store.dart';
 import '../services/user_facing_error.dart';
@@ -52,6 +55,7 @@ import '../widgets/home/home_media_card.dart';
 import '../widgets/home/home_shelf.dart';
 import '../widgets/media_card.dart';
 import '../widgets/missing_illustration_chapters.dart';
+import '../widgets/plugin_source_unavailable_view.dart';
 import '../widgets/settings/settings_widgets.dart';
 import '../widgets/theme_backdrop.dart';
 import '../widgets/wenku/wenku_ui.dart';
@@ -60,6 +64,7 @@ import 'author_page.dart';
 import 'cached_book_reader.dart';
 import 'comic_reader_page.dart';
 import 'player_page.dart';
+import 'plugin_novel_pages.dart';
 import 'reader_page.dart';
 import 'shuqi_detail_page.dart';
 import 'ai_reading/settings/ai_book_settings_page.dart';
@@ -2695,6 +2700,10 @@ Future<void> openBookDetail(
   BookOpenEntry entry = BookOpenEntry.discover,
 }) async {
   if (!DramaFeaturePreferences.allowsKind(item.kind)) return;
+  if (LegadoReaderBridge.isLegadoItem(item)) {
+    await LegadoReaderBridge.openFromShelfOrHistory(context, item);
+    return;
+  }
   // 书旗条目走自己的详情页：它的 bookId 是另一套命名空间，番茄的 DetailPage
   // 会拿这个 id 去查番茄接口，必然查不到。
   if (isShuqiItem(item)) {
@@ -2705,6 +2714,71 @@ Future<void> openBookDetail(
           bookId: item.id,
           initialTitle: item.title,
           initialCover: item.cover,
+        ),
+      ),
+    );
+    return;
+  }
+  if (PluginManager.instance.sourceSeparationEnabled) {
+    final plugin = PluginManager.instance.resolvePluginForItemSource(
+      item.source,
+    );
+    final bookId = item.seriesId ?? item.id;
+    final channelId = kindToPluginChannel(item.kind);
+    final discoverItem = PluginDiscoverItem(
+      bookId: bookId,
+      title: item.title,
+      author: item.author,
+      category: item.badge,
+      intro: item.intro,
+      latestChapter: item.ep,
+      status: item.creationStatus == 0
+          ? 'completed'
+          : (item.creationStatus == 1 ? 'ongoing' : 'unknown'),
+      tags: item.categories,
+      coverUrl: item.cover,
+      hot: item.score != null ? '${item.score}分' : item.readCount,
+      wordCount: item.wordNumber,
+    );
+    if (plugin == null) {
+      await Navigator.push<void>(
+        context,
+        MaterialPageRoute<void>(
+          builder: (routeCtx) => Scaffold(
+            appBar: AppBar(
+              title: Text(item.title.isNotEmpty ? item.title : '作品详情'),
+            ),
+            body: PluginSourceUnavailableView(
+              featureLabel: '作品详情与目录',
+              onRecovered: (recovered) {
+                Navigator.pushReplacement<void, void>(
+                  routeCtx,
+                  MaterialPageRoute<void>(
+                    builder: (_) => PluginNovelDetailPage(
+                      plugin: recovered,
+                      bookId: bookId,
+                      initialTitle: item.title,
+                      initialItem: discoverItem,
+                      channelId: channelId,
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      );
+      return;
+    }
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => PluginNovelDetailPage(
+          plugin: plugin,
+          bookId: bookId,
+          initialTitle: item.title,
+          initialItem: discoverItem,
+          channelId: channelId,
         ),
       ),
     );

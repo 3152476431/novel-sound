@@ -7,6 +7,9 @@ extension _ReaderPageIdeas on _ReaderPageState {
   Future<void> _loadIdeas(Chapter chapter, int generation) async {
     if (widget.localOnly) return;
     final loader = widget.ideasLoader;
+    if (loader == null && PluginManager.instance.sourceSeparationEnabled) {
+      return;
+    }
     if (loader == null && widget.chapterCache != null) {
       // An injected cache means the caller drives its own data; do not reach
       // for the network behind its back.

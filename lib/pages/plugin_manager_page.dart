@@ -73,10 +73,15 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
     if (!mounted) return;
     final existing = _manager.findById(inspection.id);
     final isUpgrade = existing != null;
+    final isDowngrade =
+        existing != null &&
+        comparePluginSemver(inspection.version, existing.version) < 0;
     final publisherChanged =
         existing != null && existing.publisher != inspection.publisher;
 
-    final dialogTitle = isUpgrade
+    final dialogTitle = isDowngrade
+        ? (inspection.isOfficial ? '覆盖降级官方书源插件' : '覆盖降级第三方插件警告')
+        : isUpgrade
         ? (inspection.isOfficial ? '覆盖升级官方书源插件' : '覆盖升级第三方插件警告')
         : (inspection.isOfficial ? '安装官方书源插件' : '安装第三方书源插件警告');
 
@@ -105,12 +110,15 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
                   width: double.infinity,
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
-                    color: Colors.blue.withValues(alpha: 0.12),
+                    color: (isDowngrade ? Colors.orange : Colors.blue)
+                        .withValues(alpha: 0.12),
                     borderRadius: BorderRadius.circular(8),
                   ),
-                  child: const Text(
-                    '将覆盖更新插件包，保留现有隔离私有存储、启用状态与书源设置。',
-                    style: TextStyle(fontSize: 12),
+                  child: Text(
+                    isDowngrade
+                        ? '注意：导入包版本（v${inspection.version}）低于当前版本（v${existing.version}），将覆盖降级并保留隔离私有存储、启用状态与书源设置。'
+                        : '将覆盖更新插件包，保留现有隔离私有存储、启用状态与书源设置。',
+                    style: const TextStyle(fontSize: 12),
                   ),
                 ),
               ],
@@ -178,7 +186,9 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
           ),
           FilledButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: Text(isUpgrade ? '确认覆盖升级' : '已知晓风险，确认安装'),
+            child: Text(
+              isDowngrade ? '确认覆盖降级' : (isUpgrade ? '确认覆盖升级' : '已知晓风险，确认安装'),
+            ),
           ),
         ],
       ),
@@ -189,7 +199,9 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
       final installed = await _manager.installZip(zipPath);
       if (!mounted) return;
       setState(
-        () => _statusMessage = isUpgrade
+        () => _statusMessage = isDowngrade
+            ? '已覆盖降级：${installed.name} v${existing.version} → v${installed.version}（数据与设置已保留）'
+            : isUpgrade
             ? '已覆盖升级：${installed.name} v${existing.version} → v${installed.version}（数据与设置已保留）'
             : '已安装并启用：${installed.name} v${installed.version}',
       );
@@ -326,6 +338,8 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
                     separatorBuilder: (_, _) => const SizedBox(height: 8),
                     itemBuilder: (ctx, i) {
                       final item = plugins[i];
+                      final corrupted = _manager.isPluginCorrupted(item);
+                      final cs = Theme.of(ctx).colorScheme;
                       return Card(
                         child: Padding(
                           padding: const EdgeInsets.all(12),
@@ -342,6 +356,19 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
                                       ).textTheme.titleMedium,
                                     ),
                                   ),
+                                  if (corrupted) ...[
+                                    Chip(
+                                      label: Text(
+                                        '文件损坏',
+                                        style: TextStyle(
+                                          color: cs.onErrorContainer,
+                                        ),
+                                      ),
+                                      backgroundColor: cs.errorContainer,
+                                      visualDensity: VisualDensity.compact,
+                                    ),
+                                    const SizedBox(width: 6),
+                                  ],
                                   Chip(
                                     label: Text(
                                       item.isBuiltIn
@@ -361,6 +388,19 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
                                 '${item.id} · ${item.author}\n隔离命名空间：${item.storageNamespaceKey}',
                                 style: Theme.of(ctx).textTheme.bodySmall,
                               ),
+                              if (corrupted)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 6),
+                                  child: Text(
+                                    item.isBuiltIn
+                                        ? '检测到插件文件缺失或校验异常，点击「修复恢复」可从内置包重新恢复。'
+                                        : '检测到第三方插件文件缺失或校验异常，请重新「导入 ZIP」覆盖修复或卸载。',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: cs.error,
+                                    ),
+                                  ),
+                                ),
                               if (item.signedRequestHosts.isNotEmpty)
                                 Padding(
                                   padding: const EdgeInsets.only(top: 4),
@@ -375,7 +415,27 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
                               Row(
                                 mainAxisAlignment: MainAxisAlignment.end,
                                 children: [
-                                  if (item.enabled && item.supportsDiscover)
+                                  if (corrupted && item.isBuiltIn)
+                                    FilledButton.icon(
+                                      onPressed: () async {
+                                        final repaired = await _manager
+                                            .repairPlugin(item.id);
+                                        if (!mounted) return;
+                                        setState(() {
+                                          _statusMessage = repaired != null
+                                              ? '已修复并恢复：${repaired.name} v${repaired.version}'
+                                              : '修复失败，请重试';
+                                        });
+                                      },
+                                      icon: const Icon(
+                                        Icons.build_outlined,
+                                        size: 16,
+                                      ),
+                                      label: const Text('修复恢复'),
+                                    ),
+                                  if (!corrupted &&
+                                      item.enabled &&
+                                      item.supportsDiscover)
                                     FilledButton.tonal(
                                       onPressed: () {
                                         Navigator.of(ctx).push(
@@ -388,7 +448,8 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
                                       },
                                       child: const Text('打开题材发现'),
                                     ),
-                                  if (item.enabled &&
+                                  if (!corrupted &&
+                                      item.enabled &&
                                       item.supportsNovelFullChain)
                                     Padding(
                                       padding: const EdgeInsets.only(left: 8),

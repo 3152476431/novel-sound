@@ -1,6 +1,11 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../services/app_style_tokens.dart';
+import '../services/legado_source_store.dart';
 import '../services/plugin_manager.dart';
 import '../services/plugin_media_router.dart';
 import '../widgets/book_source_switcher.dart';
@@ -8,8 +13,83 @@ import '../widgets/home/home_archive.dart';
 import '../widgets/home/home_design.dart';
 import '../widgets/home/home_media_card.dart';
 import '../widgets/home/home_shelf.dart';
+import '../widgets/home/home_skeleton.dart';
 import '../widgets/plugin_capability_degraded.dart';
+import '../widgets/plugin_source_unavailable_view.dart';
+import 'legado_book_pages.dart';
 import 'plugin_novel_pages.dart';
+import 'search_page.dart';
+
+/// Unified search entry point shared by HomePage, LibraryPage, Desktop title
+/// bar, and desktop video chrome. Enforces strict book-source separation:
+/// - Active Legado source -> [LegadoSearchPage]
+/// - Effective active WASM plugin -> [PluginNovelSearchPage] or degraded view
+/// - Strict separation + no available source -> [PluginSourceUnavailableView]
+///   (never silently falls back to direct [SearchPage])
+/// - Legacy non-separated test mode -> [SearchPage]
+Future<void> openBookSourceSearch(
+  BuildContext context, {
+  String initialQuery = '',
+  NavigatorState? navigator,
+}) async {
+  final nav = navigator ?? Navigator.of(context);
+  final activeLegado = LegadoSourceStore.instance.activeSource;
+  if (activeLegado != null) {
+    await nav.push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => LegadoSearchPage(
+          initialSource: activeLegado,
+          initialQuery: initialQuery,
+        ),
+      ),
+    );
+    return;
+  }
+  final active = PluginManager.instance.effectiveActivePlugin;
+  if (active != null) {
+    await nav.push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => active.supportsSearch
+            ? PluginNovelSearchPage(plugin: active, initialQuery: initialQuery)
+            : PluginSourceSearchDegradedPage(plugin: active),
+      ),
+    );
+    return;
+  }
+  if (PluginManager.instance.sourceSeparationEnabled) {
+    await nav.push<void>(
+      MaterialPageRoute<void>(
+        builder: (routeCtx) => Scaffold(
+          appBar: AppBar(title: const Text('搜索')),
+          body: PluginSourceUnavailableView(
+            featureLabel: '搜索',
+            onRecovered: (plugin) {
+              Navigator.pushReplacement<void, void>(
+                routeCtx,
+                MaterialPageRoute<void>(
+                  builder: (_) => plugin.supportsSearch
+                      ? PluginNovelSearchPage(
+                          plugin: plugin,
+                          initialQuery: initialQuery,
+                        )
+                      : PluginSourceSearchDegradedPage(plugin: plugin),
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+    return;
+  }
+  await nav.push<void>(
+    SearchRoute.open<void>(
+      context,
+      builder: (_) =>
+          SearchPage(initialQuery: initialQuery.isEmpty ? null : initialQuery),
+    ),
+  );
+}
 
 /// Media channels supported across first-class plugin book sources.
 class PluginMediaChannel {
@@ -59,9 +139,21 @@ const List<PluginMediaChannel> kPluginMediaChannels = [
 /// Reuses the built-in [HomeMediaCard] + [homeShelfDelegate] grid layout so
 /// covers, authors, heat/scores, and tags match the built-in store seamlessly.
 class PluginSourceHomeBody extends StatefulWidget {
-  const PluginSourceHomeBody({super.key, required this.plugin, this.loader});
+  const PluginSourceHomeBody({
+    super.key,
+    required this.plugin,
+    this.loader,
+    this.initialChannelId,
+    this.showChannelStrip = true,
+  });
 
   final InstalledPlugin plugin;
+
+  /// Optional initial channel (e.g. `'drama'` when hosted in the bottom Drama tab).
+  final String? initialChannelId;
+
+  /// Whether to show the 5-channel selector strip at the top.
+  final bool showChannelStrip;
 
   /// Optional test loader to inject synthetic/partial items without FFI.
   final Future<List<PluginDiscoverItem>> Function(
@@ -75,23 +167,76 @@ class PluginSourceHomeBody extends StatefulWidget {
 }
 
 class _PluginSourceHomeBodyState extends State<PluginSourceHomeBody> {
+  static final Map<String, List<PluginDiscoverItem>> _memoryFeedCache = {};
+  static const String _diskCachePrefix = 'fq_plugin_home_cache_v1_';
+
   List<PluginDiscoverItem> _items = const [];
   bool _loading = false;
   String? _error;
   int _channelIndex = 0;
+  int _loadSeq = 0;
 
   PluginMediaChannel get _channel => kPluginMediaChannels[_channelIndex];
+
+  String _cacheKey(InstalledPlugin plugin, String channelId) =>
+      '${plugin.id}@${plugin.version}::$channelId';
+
+  String _diskCacheKey(InstalledPlugin plugin, String channelId) =>
+      '$_diskCachePrefix${plugin.id}_${plugin.version}_$channelId';
+
+  Future<List<PluginDiscoverItem>?> _readDiskCache(
+    InstalledPlugin plugin,
+    String channelId,
+  ) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_diskCacheKey(plugin, channelId));
+      if (raw == null || raw.isEmpty) return null;
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return null;
+      final items = decoded
+          .whereType<Map>()
+          .map((e) => PluginDiscoverItem.fromJson(e.cast<String, dynamic>()))
+          .where((e) => e.bookId.isNotEmpty)
+          .toList(growable: false);
+      return items.isEmpty ? null : items;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _writeDiskCache(
+    InstalledPlugin plugin,
+    String channelId,
+    List<PluginDiscoverItem> items,
+  ) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final trimmed = items.take(20).map((e) => e.toJson()).toList();
+      await prefs.setString(
+        _diskCacheKey(plugin, channelId),
+        jsonEncode(trimmed),
+      );
+    } catch (_) {
+      // Best-effort first-screen cache.
+    }
+  }
 
   @override
   void initState() {
     super.initState();
     _channelIndex = _defaultChannelIndex(widget.plugin);
     if (_channel.isSupportedBy(widget.plugin) && widget.plugin.supportsHome) {
-      _load();
+      _loadFromCacheOrFetch();
     }
   }
 
   int _defaultChannelIndex(InstalledPlugin plugin) {
+    final preferred = widget.initialChannelId;
+    if (preferred != null && preferred.isNotEmpty) {
+      final idx = kPluginMediaChannels.indexWhere((c) => c.id == preferred);
+      if (idx >= 0) return idx;
+    }
     for (var i = 0; i < kPluginMediaChannels.length; i++) {
       if (kPluginMediaChannels[i].isSupportedBy(plugin)) return i;
     }
@@ -101,49 +246,112 @@ class _PluginSourceHomeBodyState extends State<PluginSourceHomeBody> {
   @override
   void didUpdateWidget(covariant PluginSourceHomeBody oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.plugin.id != widget.plugin.id) {
+    if (oldWidget.plugin.id != widget.plugin.id ||
+        oldWidget.plugin.version != widget.plugin.version ||
+        oldWidget.initialChannelId != widget.initialChannelId) {
+      _loadSeq++;
       _items = const [];
       _error = null;
       _channelIndex = _defaultChannelIndex(widget.plugin);
       if (_channel.isSupportedBy(widget.plugin) && widget.plugin.supportsHome) {
-        _load();
+        _loadFromCacheOrFetch();
       }
     }
   }
 
+  void _loadFromCacheOrFetch() {
+    if (widget.loader == null) {
+      final cached = _memoryFeedCache[_cacheKey(widget.plugin, _channel.id)];
+      if (cached != null && cached.isNotEmpty) {
+        _items = cached;
+        _loading = false;
+        _error = null;
+        return;
+      }
+      unawaited(_loadWithDiskWarmup());
+      return;
+    }
+    _load();
+  }
+
+  Future<void> _loadWithDiskWarmup() async {
+    final seq = ++_loadSeq;
+    final plugin = widget.plugin;
+    final channelId = _channel.id;
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    final cached = await _readDiskCache(plugin, channelId);
+    if (!mounted || seq != _loadSeq) return;
+    if (cached != null && cached.isNotEmpty) {
+      _memoryFeedCache[_cacheKey(plugin, channelId)] = cached;
+      setState(() {
+        _items = cached;
+        _loading = false;
+      });
+    }
+    await _load(
+      silentIfNonEmpty: cached != null && cached.isNotEmpty,
+      seq: seq,
+    );
+  }
+
   Future<void> _selectChannel(int index) async {
     if (_channelIndex == index) return;
+    _loadSeq++;
     setState(() {
       _channelIndex = index;
       _items = const [];
       _error = null;
     });
     if (_channel.isSupportedBy(widget.plugin) && widget.plugin.supportsHome) {
-      await _load();
+      final cached = widget.loader == null
+          ? _memoryFeedCache[_cacheKey(widget.plugin, _channel.id)]
+          : null;
+      if (cached != null && cached.isNotEmpty) {
+        setState(() {
+          _items = cached;
+          _loading = false;
+        });
+      } else if (widget.loader == null) {
+        await _loadWithDiskWarmup();
+      } else {
+        await _load();
+      }
     }
   }
 
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+  Future<void> _load({bool silentIfNonEmpty = false, int? seq}) async {
+    final activeSeq = seq ?? ++_loadSeq;
+    final plugin = widget.plugin;
+    final channelId = _channel.id;
+    if (!silentIfNonEmpty || _items.isEmpty) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
     try {
       final list = widget.loader != null
-          ? await widget.loader!(widget.plugin, _channel.id)
-          : await PluginManager.instance.home(
-              widget.plugin,
-              channel: _channel.id,
-            );
-      if (!mounted) return;
+          ? await widget.loader!(plugin, channelId)
+          : await PluginManager.instance.home(plugin, channel: channelId);
+      if (widget.loader == null && list.isNotEmpty) {
+        _memoryFeedCache[_cacheKey(plugin, channelId)] = list;
+        unawaited(_writeDiskCache(plugin, channelId, list));
+      }
+      if (!mounted || activeSeq != _loadSeq) return;
       setState(() {
         _items = list;
         _loading = false;
+        _error = null;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || activeSeq != _loadSeq) return;
       setState(() {
-        _error = e.toString();
+        if (_items.isEmpty) {
+          _error = e.toString();
+        }
         _loading = false;
       });
     }
@@ -189,7 +397,10 @@ class _PluginSourceHomeBodyState extends State<PluginSourceHomeBody> {
         onSwitchSource: () => showBookSourceSwitcherSheet(context),
       );
     } else if (_loading && _items.isEmpty) {
-      content = const Center(child: CircularProgressIndicator());
+      content = SingleChildScrollView(
+        padding: EdgeInsets.only(bottom: homeBottomClearance(context)),
+        child: const HomeSkeleton(),
+      );
     } else if (_error != null && _items.isEmpty) {
       content = Center(
         child: Padding(
@@ -280,7 +491,7 @@ class _PluginSourceHomeBodyState extends State<PluginSourceHomeBody> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _buildChannelStrip(),
+        if (widget.showChannelStrip) _buildChannelStrip(),
         Expanded(child: content),
       ],
     );
@@ -409,15 +620,24 @@ class PluginSourceCategoryPage extends StatefulWidget {
 }
 
 class _PluginSourceCategoryPageState extends State<PluginSourceCategoryPage> {
+  static final Map<String, List<PluginCategoryItem>> _categoryCache = {};
+
   List<PluginCategoryItem> _categories = const [];
   bool _loading = false;
   String? _error;
+
+  String get _cacheKey => '${widget.plugin.id}@${widget.plugin.version}';
 
   @override
   void initState() {
     super.initState();
     if (widget.plugin.supportsCategories) {
-      _load();
+      final cached = _categoryCache[_cacheKey];
+      if (cached != null && cached.isNotEmpty) {
+        _categories = cached;
+      } else {
+        _load();
+      }
     }
   }
 
@@ -428,6 +648,9 @@ class _PluginSourceCategoryPageState extends State<PluginSourceCategoryPage> {
     });
     try {
       final list = await PluginManager.instance.categories(widget.plugin);
+      if (list.isNotEmpty) {
+        _categoryCache[_cacheKey] = list;
+      }
       if (!mounted) return;
       setState(() {
         _categories = list;
@@ -563,14 +786,25 @@ class PluginSourceRankPage extends StatefulWidget {
 }
 
 class _PluginSourceRankPageState extends State<PluginSourceRankPage> {
+  static final Map<String, List<PluginRankItem>> _rankCache = {};
+
   List<PluginRankItem> _items = const [];
   bool _loading = false;
   String? _error;
+
+  String get _cacheKey => '${widget.plugin.id}@${widget.plugin.version}';
 
   @override
   void initState() {
     super.initState();
     if (widget.plugin.supportsRankings) {
+      if (widget.loader == null) {
+        final cached = _rankCache[_cacheKey];
+        if (cached != null && cached.isNotEmpty) {
+          _items = cached;
+          return;
+        }
+      }
       _load();
     }
   }
@@ -584,6 +818,9 @@ class _PluginSourceRankPageState extends State<PluginSourceRankPage> {
       final list = widget.loader != null
           ? await widget.loader!(widget.plugin)
           : await PluginManager.instance.rankings(widget.plugin);
+      if (widget.loader == null && list.isNotEmpty) {
+        _rankCache[_cacheKey] = list;
+      }
       if (!mounted) return;
       setState(() {
         _items = list;
@@ -791,6 +1028,51 @@ class _PluginSourceRankPageState extends State<PluginSourceRankPage> {
                 );
               },
             ),
+    );
+  }
+}
+
+/// Drama bottom-nav tab powered strictly by the active WASM book source plugin
+/// (never directly calling Fanqie drama content APIs).
+class PluginDramaTabPage extends StatefulWidget {
+  const PluginDramaTabPage({super.key});
+
+  @override
+  State<PluginDramaTabPage> createState() => _PluginDramaTabPageState();
+}
+
+class _PluginDramaTabPageState extends State<PluginDramaTabPage> {
+  @override
+  void initState() {
+    super.initState();
+    PluginManager.instance.init();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = HomePalette.of(context);
+    return Scaffold(
+      backgroundColor: palette.canvas,
+      body: SafeArea(
+        bottom: false,
+        child: ListenableBuilder(
+          listenable: PluginManager.instance,
+          builder: (context, _) {
+            final plugin = PluginManager.instance.effectiveActivePlugin;
+            if (plugin == null) {
+              return const PluginSourceUnavailableView(
+                featureLabel: '短剧频道',
+                reserveBottomDockClearance: true,
+              );
+            }
+            return PluginSourceHomeBody(
+              plugin: plugin,
+              initialChannelId: 'drama',
+              showChannelStrip: false,
+            );
+          },
+        ),
+      ),
     );
   }
 }

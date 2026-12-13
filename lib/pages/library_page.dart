@@ -35,6 +35,7 @@ import '../services/platform_capabilities.dart';
 import '../services/haptic_preferences.dart';
 import '../services/library_store.dart';
 import '../services/media_history_store.dart';
+import '../services/plugin_manager.dart';
 import '../services/shelf_group_store.dart';
 import '../services/shelf_projection.dart';
 import '../services/shelf_store.dart';
@@ -57,6 +58,7 @@ import '../widgets/shelf/shelf_performance_scope.dart';
 import '../widgets/shelf/shelf_search_bar.dart';
 import '../widgets/tab_swipe_area.dart';
 import '../widgets/sliding_tab_indicator.dart';
+import 'plugin_source_pages.dart';
 import '../widgets/wenku/archive_shelf.dart';
 import '../widgets/wenku/book_collection_layout.dart';
 import '../widgets/wenku/shelf_options_sheet.dart';
@@ -75,7 +77,6 @@ import '../widgets/wenku/wenku_segments.dart';
 import 'cached_book_reader.dart';
 import 'library_cached_view.dart';
 import 'detail_page.dart';
-import 'search_page.dart';
 import 'txt_toc_rules_page.dart';
 
 part 'library_classic_chrome.dart';
@@ -591,10 +592,9 @@ mixin _LibraryPageStateBase on State<LibraryPage>, WidgetsBindingObserver {
             books.skip(i).take(3).map((item) async {
               final key = ShelfIdentity.contentKeyOf(item);
               try {
-                final count =
-                    await (widget.chapterCountLoader ?? loadBookChapterCount)(
-                      item.id,
-                    );
+                final count = widget.chapterCountLoader != null
+                    ? await widget.chapterCountLoader!(item.id)
+                    : await loadBookChapterCount(item.id, source: item.source);
                 if (!mounted || count <= 0) return;
                 if (_latestChapterCounts[key] != count) changed = true;
                 _latestChapterCounts[key] = count;

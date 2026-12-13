@@ -421,20 +421,33 @@ class _LegadoSourceHomeBodyState extends State<LegadoSourceHomeBody> {
 /// all enabled Legado sources, displaying explicit degradation notices for any
 /// failing/invalid sources.
 class LegadoSearchPage extends StatefulWidget {
-  const LegadoSearchPage({super.key, this.initialSource});
+  const LegadoSearchPage({
+    super.key,
+    this.initialSource,
+    this.initialQuery = '',
+  });
 
   final LegadoBookSource? initialSource;
+  final String initialQuery;
 
   @override
   State<LegadoSearchPage> createState() => _LegadoSearchPageState();
 }
 
 class _LegadoSearchPageState extends State<LegadoSearchPage> {
-  final _ctrl = TextEditingController();
+  late final _ctrl = TextEditingController(text: widget.initialQuery);
   final List<({LegadoBookSource source, LegadoBookItem book})> _results = [];
   final List<String> _degradedSources = [];
   bool _searching = false;
   bool _hasSearched = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.initialQuery.trim().isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _doSearch());
+    }
+  }
 
   @override
   void dispose() {
