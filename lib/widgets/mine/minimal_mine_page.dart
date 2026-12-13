@@ -16,6 +16,11 @@ import '../home/home_sheet.dart';
 import '../settings/settings_widgets.dart';
 import 'classic_mine_entries.dart' show ClassicMineEntryRow;
 import 'classic_mine_top_books.dart';
+import 'reading_rank_controls.dart';
+
+void _ignoreRankQuery(String _) {}
+
+void _ignoreRankSort(ReadingRankSort _) {}
 
 /// 极简主题「我的」页：素净画布 + 无阴影分组卡片 + 中性线性图标。
 class MinimalMinePage extends StatelessWidget {
@@ -608,17 +613,28 @@ class MinimalTopBooksCard extends StatelessWidget {
     required this.rank,
     required this.onOpen,
     required this.previewCount,
+    this.query = '',
+    this.sort = ReadingRankSort.duration,
+    this.onQueryChanged,
+    this.onSortChanged,
+    this.showControls = false,
   });
 
   final List<ReadingRankItem> rank;
   final ClassicMineOpenEntry onOpen;
   final int previewCount;
+  final String query;
+  final ReadingRankSort sort;
+  final ValueChanged<String>? onQueryChanged;
+  final ValueChanged<ReadingRankSort>? onSortChanged;
+  final bool showControls;
 
   @override
   Widget build(BuildContext context) {
     final palette = HomePalette.of(context);
-    final visibleCount = rank.length < previewCount
-        ? rank.length
+    final visible = filterAndSortReadingRank(rank, query: query, sort: sort);
+    final visibleCount = visible.length < previewCount
+        ? visible.length
         : previewCount;
     return SurfacePanel(
       ink: true,
@@ -641,8 +657,16 @@ class MinimalTopBooksCard extends StatelessWidget {
                 if (rank.length > previewCount)
                   GestureDetector(
                     behavior: HitTestBehavior.opaque,
-                    onTap: () =>
-                        showClassicMineRankSheet(context, rank, onOpen),
+                    onTap: () => showClassicMineRankSheet(
+                      context,
+                      rank,
+                      onOpen,
+                      query: query,
+                      sort: sort,
+                      onQueryChanged: onQueryChanged,
+                      onSortChanged: onSortChanged,
+                      showControls: showControls,
+                    ),
                     child: Text(
                       '全部',
                       style: TextStyle(fontSize: 12.5, color: palette.muted),
@@ -651,14 +675,41 @@ class MinimalTopBooksCard extends StatelessWidget {
               ],
             ),
           ),
-          for (var i = 0; i < visibleCount; i++) ...[
-            if (i > 0) Divider(height: 1, indent: 16, color: palette.line),
-            ClassicMineRankRow(
-              rank: i + 1,
-              item: rank[i],
-              onTap: () => onOpen(rank[i].entry),
+          if (showControls)
+            ReadingRankControls(
+              query: query,
+              sort: sort,
+              resultCount: visible.length,
+              onQueryChanged: onQueryChanged ?? _ignoreRankQuery,
+              onSortChanged: onSortChanged ?? _ignoreRankSort,
+              padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
             ),
-          ],
+          if (rank.isEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+              child: Text(
+                '读过的书会按时长排在这里',
+                style: TextStyle(fontSize: 13, color: palette.muted),
+              ),
+            )
+          else if (visible.isEmpty)
+            Padding(
+              key: const ValueKey('reading-rank-no-match'),
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+              child: Text(
+                '没有匹配的阅读记录',
+                style: TextStyle(fontSize: 13, color: palette.muted),
+              ),
+            )
+          else
+            for (var i = 0; i < visibleCount; i++) ...[
+              if (i > 0) Divider(height: 1, indent: 16, color: palette.line),
+              ClassicMineRankRow(
+                rank: i + 1,
+                item: visible[i],
+                onTap: () => onOpen(visible[i].entry),
+              ),
+            ],
           const SizedBox(height: 6),
         ],
       ),
