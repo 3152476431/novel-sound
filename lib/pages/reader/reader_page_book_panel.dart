@@ -85,7 +85,12 @@ extension _ReaderBookPanel on _ReaderPageState {
           if (block == null) return false;
           final current =
               _joinedKey.currentState?.position?.scroll ??
-              (_scrollController.hasClients ? _scrollController.offset : 0.0);
+              (_scrollController.hasClients
+                  ? (_preferences.textLayoutMode ==
+                            ReaderTextLayoutMode.vertical
+                        ? -_scrollController.offset
+                        : _scrollController.offset)
+                  : 0.0);
           final local = offset - block.start;
           ReaderTextLine? line;
           for (final candidate in block.lines) {
@@ -93,7 +98,11 @@ extension _ReaderBookPanel on _ReaderPageState {
             line = candidate;
           }
           final top =
-              layout.spec.verticalPadding + block.top + (line?.top ?? 0);
+              (layout.spec.isVertical
+                  ? layout.spec.paddingRight
+                  : layout.spec.verticalPadding) +
+              block.top +
+              (line?.top ?? 0);
           final bottom = top + (line?.height ?? block.height);
           return bottom > current &&
               top < current + layout.spec.viewport.height;

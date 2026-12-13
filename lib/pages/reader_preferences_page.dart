@@ -362,6 +362,38 @@ class _ReaderPreferencesPageState extends State<ReaderPreferencesPage>
                   ),
                 ),
               ),
+              _choiceRow(
+                label: '文字方向',
+                choices: [
+                  _Choice(
+                    '横排',
+                    _value.textLayoutMode == ReaderTextLayoutMode.horizontal,
+                  ),
+                  _Choice(
+                    '竖排',
+                    _value.textLayoutMode == ReaderTextLayoutMode.vertical,
+                  ),
+                ],
+                onSelected: (index) => _apply(
+                  (value) => value.copyWith(
+                    textLayoutMode: index == 0
+                        ? ReaderTextLayoutMode.horizontal
+                        : ReaderTextLayoutMode.vertical,
+                  ),
+                ),
+              ),
+              if (_value.textLayoutMode == ReaderTextLayoutMode.vertical)
+                Padding(
+                  padding: const EdgeInsets.only(left: 16, right: 16, top: 4),
+                  child: Text(
+                    '按右至左分列。内嵌表格、代码、固定版 EPUB、RTL 与复杂混排保留原排版；英文字母和数字逐字横转。',
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      fontSize: 12,
+                      height: 1.45,
+                    ),
+                  ),
+                ),
               _navRow(
                 label: '自定义纸色',
                 value: _paperHex,

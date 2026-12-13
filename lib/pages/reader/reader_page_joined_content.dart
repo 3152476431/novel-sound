@@ -3,6 +3,7 @@ part of '../reader_page.dart';
 extension _ReaderJoinedContent on _ReaderPageState {
   bool get _joined =>
       !_paged &&
+      _preferences.textLayoutMode == ReaderTextLayoutMode.horizontal &&
       _preferences.scrollChapterMode == ReaderScrollChapterMode.joined;
   double _joinedScrollRemainder(ReaderLayoutSpec spec) {
     final previous = _chapterLayout;
@@ -32,8 +33,14 @@ extension _ReaderJoinedContent on _ReaderPageState {
     if (_joined && _joinedKey.currentState != null) {
       _joinedKey.currentState!.jumpToChapterOffset(_index, offset);
     } else if (_scrollController.hasClients) {
+      final target = offset.clamp(
+        0.0,
+        _scrollController.position.maxScrollExtent,
+      );
       _scrollController.jumpTo(
-        offset.clamp(0, _scrollController.position.maxScrollExtent),
+        _preferences.textLayoutMode == ReaderTextLayoutMode.vertical
+            ? -target
+            : target,
       );
     }
   }
