@@ -969,6 +969,31 @@ class DesktopPlatform with WindowListener {
           // iOS 的分享面板写的是应用私有临时目录,不能报成「下载目录」。
           return {'path': path, 'public': !isIOSPlatform};
         }
+        if (method == 'saveBytes') {
+          final fileName = args['fileName'];
+          final rawBytes = args['bytes'];
+          if (fileName is! String ||
+              fileName.trim().isEmpty ||
+              rawBytes is! Uint8List ||
+              rawBytes.isEmpty) {
+            throw PlatformException(
+              code: 'invalid_argument',
+              message: '导出文件名或内容无效',
+            );
+          }
+          final extension = fileName.split('.').last.toLowerCase();
+          if (extension != 'epub') {
+            throw PlatformException(
+              code: 'invalid_argument',
+              message: '仅允许保存 EPUB 文件',
+            );
+          }
+          final path = await _save(fileName, rawBytes, const ['epub']);
+          if (path == null) {
+            throw PlatformException(code: 'cancelled', message: '已取消保存');
+          }
+          return {'path': path, 'public': !isIOSPlatform};
+        }
         if (method == 'saveImage') {
           final fileName = args['fileName'] as String;
           final rawBytes = args['bytes'];
