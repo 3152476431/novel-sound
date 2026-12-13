@@ -7,12 +7,14 @@ import 'package:flutter_lucide/flutter_lucide.dart';
 import '../services/linux_platform.dart' show isLinuxDesktop;
 import '../services/reader_device.dart';
 import '../services/reader_preferences.dart';
+import '../services/reader_style_store.dart';
 import '../widgets/home/home_design.dart';
 import '../widgets/reader/reader_tap_zone_sheet.dart';
 import '../widgets/reader/reader_theme.dart';
 import '../widgets/reader/reader_value_slider.dart';
 import '../widgets/reader/settings/reader_font_picker_sheet.dart';
 import '../widgets/reader/settings/reader_settings_widgets.dart';
+import '../widgets/reader/settings/reader_text_color_picker.dart';
 import '../widgets/reader/settings/reader_turn_preview.dart';
 import '../widgets/settings/settings_widgets.dart';
 import '../widgets/wenku/wenku_ui.dart';
@@ -50,7 +52,12 @@ class _ReaderPreferencesPageState extends State<ReaderPreferencesPage>
 
   Future<void> _load() async {
     try {
-      final value = await ReaderPreferences.load();
+      var value = await ReaderPreferences.load();
+      try {
+        value = await ReaderStyleStore.instance.resolveActivePreset(value);
+      } catch (_) {
+        // Preset store relies on path_provider; keep SharedPreferences fallback.
+      }
       String? fontFamily;
       if (value.fontPath.isNotEmpty) {
         try {
@@ -142,6 +149,11 @@ class _ReaderPreferencesPageState extends State<ReaderPreferencesPage>
     _dirty = false;
     try {
       await snapshot.save();
+      try {
+        await ReaderStyleStore.instance.updateActivePreset(snapshot);
+      } catch (_) {
+        // Preset store may be unavailable in headless tests.
+      }
     } catch (_) {
       _dirty = true;
       if (mounted && !_saveFailed) {
@@ -357,6 +369,19 @@ class _ReaderPreferencesPageState extends State<ReaderPreferencesPage>
                 enabled: !_backgroundLocked,
                 onTap: _editCustomBackground,
               ),
+              ReaderTextColorRow(
+                value: _value,
+                modeSuffix: _settingsPreset.isEink
+                    ? 'EInk'
+                    : _settingsPreset.isDark
+                    ? 'Night'
+                    : '',
+                previewBackground: _backgroundLocked
+                    ? _settingsPreset.backgroundColor
+                    : null,
+                compact: true,
+                onChanged: (next) => _apply((_) => next),
+              ),
               if (_value.pageMode == ReaderPageMode.paged)
                 _choiceRow(
                   label: '翻页动画',
@@ -391,7 +416,9 @@ class _ReaderPreferencesPageState extends State<ReaderPreferencesPage>
                       ? _settingsPreset.backgroundColor
                       : null,
                   textColor: _backgroundLocked
-                      ? _settingsPreset.textColor
+                      ? _value
+                            .copyWith(themePreset: _settingsPreset)
+                            .effectiveTextColor
                       : null,
                   fontFamily: _fontFamily,
                 ),
@@ -842,12 +869,28 @@ class _ReaderPreferencesPageState extends State<ReaderPreferencesPage>
                 child: InkWell(
                   onTap: _backgroundLocked
                       ? null
-                      : () => _apply(
-                          (value) => value.copyWith(
+                      : () => _apply((value) {
+                          final suffix = preset.isEink
+                              ? 'EInk'
+                              : preset.isDark
+                              ? 'Night'
+                              : '';
+                          return value.copyWith(
                             themePreset: preset,
                             clearCustomBackground: true,
-                          ),
-                        ),
+                            useCustomImage: false,
+                            style: value.style
+                                .remove(['textColor$suffix'])
+                                .update({
+                                  'bgType$suffix': 0,
+                                  'bgStr$suffix': formatReaderHexColor(
+                                    preset.backgroundColor,
+                                  ),
+                                  'textAccentColor$suffix':
+                                      formatReaderHexColor(preset.accentColor),
+                                }),
+                          );
+                        }),
                   borderRadius: BorderRadius.circular(10),
                   child: SizedBox(
                     width: width,
@@ -898,7 +941,7 @@ class _ReaderPreferencesPageState extends State<ReaderPreferencesPage>
         ? preset.backgroundColor
         : _value.effectiveBackgroundColor;
     final text = _backgroundLocked
-        ? preset.textColor
+        ? _value.copyWith(themePreset: preset).effectiveTextColor
         : _value.effectiveTextColor;
     final fontFamily = _value.builtinSerifFont ? 'Home Serif' : _fontFamily;
     final fontName = _value.builtinSerifFont
