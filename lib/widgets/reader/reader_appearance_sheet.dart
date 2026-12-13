@@ -1446,9 +1446,9 @@ class _ReaderAppearanceSheetState
     child: ReaderSettingsChipRow(
       children: [
         for (final option in const [
-          ('compact', '紧凑', 1.5, 6.0, 12.0, 8.0),
+          ('compact', '紧凑', 1.0, 1.0, 12.0, 8.0),
           ('standard', '标准', 1.2, 2.0, 20.0, 16.0),
-          ('loose', '宽松', 1.6, 20.0, 32.0, 28.0),
+          ('loose', '宽松', 1.6, 4.0, 32.0, 28.0),
         ])
           ReaderSettingsChip(
             key: ValueKey('reader-spacing-${option.$1}'),
@@ -1456,8 +1456,10 @@ class _ReaderAppearanceSheetState
             selected:
                 (value.lineHeight - option.$3).abs() < .001 &&
                 (value.paragraphSpacing - option.$4).abs() < .001 &&
-                (value.horizontalPadding - option.$5).abs() < .001 &&
-                (value.verticalPadding - option.$6).abs() < .001,
+                (value.paddingLeft - option.$5).abs() < .001 &&
+                (value.paddingRight - option.$5).abs() < .001 &&
+                (value.paddingTop - option.$6).abs() < .001 &&
+                (value.paddingBottom - option.$6).abs() < .001,
             onTap: () => _apply(
               value.copyWith(
                 lineHeight: option.$3,
