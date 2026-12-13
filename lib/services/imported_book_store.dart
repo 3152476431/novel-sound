@@ -17,6 +17,7 @@ import 'package:xml/xml.dart';
 import '../models/media_item.dart';
 import '../models/txt_toc_rule.dart';
 import 'chapter_text_formatter.dart';
+import 'local_pdf_document.dart';
 import 'reader_epub_document.dart';
 import 'txt_text_pipeline.dart';
 import 'txt_toc_rule_store.dart';
@@ -533,7 +534,11 @@ class ImportedBookStore {
             );
             final legacyKey = (
               candidateTitle.trim().toLowerCase(),
-              isTxt ? 'txt' : 'epub',
+              isTxt
+                  ? 'txt'
+                  : fileName.toLowerCase().endsWith('.pdf')
+                  ? 'pdf'
+                  : 'epub',
             );
             if (knownHashes.contains(hash) ||
                 knownLegacyKeys.contains(legacyKey)) {
@@ -614,7 +619,7 @@ class ImportedBookStore {
     final byteLength = sourceByteLength ?? bytes.lengthInBytes;
     if (byteLength < 0) throw const FormatException('文件长度无效');
     if (byteLength > _maxBookFileBytes) {
-      throw const FormatException('请选择小于 32 MB 的 TXT 或 EPUB 文件');
+      throw const FormatException('请选择小于 32 MB 的 TXT、EPUB 或 PDF 文件');
     }
     final isTxt = fileName.toLowerCase().endsWith('.txt');
     final sourceText = isTxt
@@ -732,6 +737,12 @@ class ImportedBookStore {
             '${staging.path}${Platform.pathSeparator}$originalSourceFile',
           ).writeAsBytes(bytes, flush: true);
         }
+      } else if (parsed.format == 'pdf') {
+        sourceFile = 'source.pdf';
+        sourceSha256 = sha256.convert(bytes).toString();
+        await File(
+          '${staging.path}${Platform.pathSeparator}$sourceFile',
+        ).writeAsBytes(bytes, flush: true);
       } else if (parsed.format == 'epub') {
         sourceSha256 = sha256.convert(bytes).toString();
         final source = File(
@@ -991,6 +1002,16 @@ class ImportedBookStore {
     return books;
   }
 
+  /// Returns the untouched original PDF source file for an imported PDF book.
+  Future<File?> pdfSourceFile(String id) async {
+    final record = await book(id);
+    if (record == null || record.format != 'pdf') return null;
+    final source = File(
+      '${record.directory}${Platform.pathSeparator}${record.sourceFile ?? 'source.pdf'}',
+    );
+    return await source.exists() ? source : null;
+  }
+
   /// The original EPUB is retained by current imports. Historical books that
   /// predate source retention remain readable through the text engine.
   Future<ReaderEpubDocument?> epubDocument(String id) async {
@@ -1213,7 +1234,26 @@ ParsedImportedBook parseImportedBookBytes({
     );
   }
   if (extension == 'epub') return _parseEpub(title, bytes);
-  throw const FormatException('仅支持 TXT 和 EPUB 文件');
+  if (extension == 'pdf') return _parsePdf(title, bytes);
+  throw const FormatException('仅支持 TXT、EPUB 和 PDF 文件');
+}
+
+ParsedImportedBook _parsePdf(String fileTitle, Uint8List bytes) {
+  final metadata = inspectPdfBytes(bytes);
+  final rawTitle = metadata.title?.trim().isNotEmpty == true
+      ? metadata.title!.trim()
+      : fileTitle;
+  final (cleanedTitle, cleanedAuthor) = splitTitleAndAuthor(rawTitle, '');
+  final chapters = [
+    for (var page = 0; page < metadata.pageCount; page++)
+      ParsedBookChapter(title: '第 ${page + 1} 页', text: ''),
+  ];
+  return ParsedImportedBook(
+    title: cleanedTitle.isEmpty ? fileTitle : cleanedTitle,
+    author: cleanedAuthor,
+    format: 'pdf',
+    chapters: chapters,
+  );
 }
 
 ParsedImportedBook _parseTxt(

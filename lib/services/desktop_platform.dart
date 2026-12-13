@@ -1583,8 +1583,12 @@ class DesktopPlatform with WindowListener {
       acceptedTypeGroups: [
         _openTypeGroup(
           label: '本地书籍',
-          extensions: ['txt', 'epub'],
-          iosTypes: ['public.plain-text', 'org.idpf.epub-container'],
+          extensions: ['txt', 'epub', 'pdf'],
+          iosTypes: [
+            'public.plain-text',
+            'org.idpf.epub-container',
+            'com.adobe.pdf',
+          ],
         ),
       ],
     );
@@ -1597,8 +1601,12 @@ class DesktopPlatform with WindowListener {
       acceptedTypeGroups: [
         _openTypeGroup(
           label: '本地书籍',
-          extensions: ['txt', 'epub'],
-          iosTypes: ['public.plain-text', 'org.idpf.epub-container'],
+          extensions: ['txt', 'epub', 'pdf'],
+          iosTypes: [
+            'public.plain-text',
+            'org.idpf.epub-container',
+            'com.adobe.pdf',
+          ],
         ),
       ],
     );
@@ -1652,7 +1660,11 @@ class DesktopPlatform with WindowListener {
             }
           } else if (entity is File) {
             final lower = name.toLowerCase();
-            if (!lower.endsWith('.txt') && !lower.endsWith('.epub')) continue;
+            if (!lower.endsWith('.txt') &&
+                !lower.endsWith('.epub') &&
+                !lower.endsWith('.pdf')) {
+              continue;
+            }
             if (files.length >= 500) {
               truncated = true;
               break;
