@@ -107,15 +107,26 @@ extension _ReaderPageListeningLaunch on _ReaderPageState {
     _setState(() => _openingListening = true);
     try {
       _stopAutoTurn();
-      final snapshot = _replacementStore.snapshot;
+      final storedSnapshot = _replacementStore.snapshot;
+      final effectiveSnapshot =
+          ReaderStyleStore.instance
+              .book(widget.bookId)
+              .flag('useReplaceRule', true)
+          ? storedSnapshot
+          : TextReplacementSnapshot(
+              enabled: false,
+              rules: storedSnapshot.rules,
+              revision: storedSnapshot.revision,
+            );
       final replacement = _replacement;
       if (replacement == null ||
-          replacement.snapshotRevision != snapshot.revision) {
+          replacement.snapshotRevision != storedSnapshot.revision) {
         _showMessage('正文替换正在更新，请稍后重试');
         return;
       }
       final content = _chapterContent;
       final offset = _ttsOffsetForParagraph(textId);
+      final bookContext = _replacementContext;
       // Capture data and source references before awaiting; the app session
       // never calls this State's cache/prefetch methods after the page leaves.
       final book = SystemTtsBook(
@@ -128,8 +139,9 @@ extension _ReaderPageListeningLaunch on _ReaderPageState {
           chapterId,
         ),
         initialContent: content,
-        replacementSnapshot: snapshot,
+        replacementSnapshot: effectiveSnapshot,
         replacementStore: _replacementStore,
+        replacementContext: bookContext,
         historyStore: _readerStore,
         displayResolver: (content, target) async {
           final view = await AiReadingController.instance.viewFor(
@@ -137,8 +149,10 @@ extension _ReaderPageListeningLaunch on _ReaderPageState {
             chapterId: target.itemId,
             chapterTitle: target.title,
             content: content,
-            customSnapshot: snapshot,
+            customSnapshot: effectiveSnapshot,
             temporaryOriginal: _aiTemporaryOriginal,
+            replacementContext: bookContext,
+            replacementTarget: TextReplacementTarget.tts,
           );
           return view.composition.replacement;
         },

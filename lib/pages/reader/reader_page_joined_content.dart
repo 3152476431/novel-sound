@@ -51,18 +51,31 @@ extension _ReaderJoinedContent on _ReaderPageState {
       throw ApiException('正文为空');
     }
     await _replacementStore.load();
+    final bookConfig = ReaderStyleStore.instance.book(widget.bookId);
+    final storedSnapshot = _replacementStore.snapshot;
+    final snapshot = bookConfig.flag('useReplaceRule', true)
+        ? storedSnapshot
+        : TextReplacementSnapshot(
+            enabled: false,
+            rules: storedSnapshot.rules,
+            revision: storedSnapshot.revision,
+          );
     final view = await AiReadingController.instance.viewFor(
       bookId: widget.bookId,
       chapterId: chapter.itemId,
       chapterTitle: chapter.title,
       content: content,
-      customSnapshot: _replacementStore.snapshot,
+      customSnapshot: snapshot,
       temporaryOriginal: _aiTemporaryOriginal,
       previewSourceStart: index == _index ? _aiPreviewSourceStart : null,
       previewSourceEnd: index == _index ? _aiPreviewSourceEnd : null,
       replacementEngine: widget.replacementEngine,
+      replacementContext: _replacementContext,
     );
-    final replacement = view.composition.replacement;
+    final replacement = ReaderContentConfig.transformReplacement(
+      view.composition.replacement,
+      bookConfig,
+    );
     final ideas = await ideasFuture;
     final marks = await marksFuture;
     if (!mounted) throw StateError('Reader disposed');

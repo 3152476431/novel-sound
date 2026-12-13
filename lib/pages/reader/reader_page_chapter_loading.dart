@@ -18,6 +18,16 @@ extension _ReaderPageChapterLoading on _ReaderPageState {
     return view;
   }
 
+  TextReplacementContext get _replacementContext => TextReplacementContext(
+    bookId: widget.bookId,
+    bookTitle: widget.title,
+    bookSource: _shelfEntry.source,
+    bookAuthor: _shelfEntry.author,
+  );
+
+  String get _displayChapterTitle =>
+      _replacement?.displayTitle ?? _chapter.title;
+
   Future<TextReplacementResult> _replaceContent(
     ChapterContent content,
     String title,
@@ -51,6 +61,7 @@ extension _ReaderPageChapterLoading on _ReaderPageState {
         previewSourceStart: _aiPreviewSourceStart,
         previewSourceEnd: _aiPreviewSourceEnd,
         replacementEngine: widget.replacementEngine,
+        replacementContext: _replacementContext,
       );
       if (cancellation.cancelled ||
           !mounted ||

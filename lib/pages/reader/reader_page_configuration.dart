@@ -154,7 +154,7 @@ extension _ReaderPageConfiguration on _ReaderPageState {
         preset: _effectivePreset,
         status: _deviceStatus,
         bookTitle: widget.title,
-        chapterTitle: _chapter.title,
+        chapterTitle: _displayChapterTitle,
         progress: _chapterProgress(),
         chapterIndex: _index,
         chapterCount: _chapters.length,
