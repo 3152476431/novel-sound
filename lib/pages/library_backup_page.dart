@@ -134,7 +134,7 @@ class _LibraryBackupPageState extends State<LibraryBackupPage> {
                 duration: MediaQuery.disableAnimationsOf(context)
                     ? Duration.zero
                     : const Duration(milliseconds: 220),
-                alignment: .1,
+                alignment: _message != null ? .75 : .1,
               ),
             );
           }
