@@ -584,10 +584,8 @@ class ChapterCacheStore
   Future<bool> saveBookIfCurrent(
     CachedBook book, {
     required ChapterCacheWriteToken token,
-  }) => _serialize((_) async {
+  }) => _serializeCatalog((box) async {
     if (token.bookId != book.id || !_isWriteTokenCurrent(token)) return false;
-    final box = await _catalogBox();
-    if (!_isWriteTokenCurrent(token)) return false;
     await _saveBook(box, book);
     return true;
   });
