@@ -54,7 +54,12 @@ mixin _ReaderPageFields on State<ReaderPage> {
   final _underlineCache =
       <
         String,
-        ({String version, Set<int> ids, List<ReaderRangeUnderline> ranges})
+        ({
+          String version,
+          Set<int> ids,
+          Map<int, int> paragraphColors,
+          List<ReaderRangeUnderline> ranges,
+        })
       >{};
 
   /// True after entering a chapter backwards. Keeps the chapter end pinned
@@ -265,6 +270,9 @@ mixin _ReaderPageFields on State<ReaderPage> {
 
   /// Paragraph ids of this chapter carrying a locally saved 划线.
   Set<int> _underlines = const {};
+
+  /// Explicit per-paragraph colors; absent ids follow the active theme color.
+  Map<int, int> _paragraphUnderlineColors = const {};
 
   /// Locally saved character-range 划线 of this chapter (the selection-model
   /// records; paragraph ones live in [_underlines]).

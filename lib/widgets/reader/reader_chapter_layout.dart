@@ -248,6 +248,9 @@ class ReaderContentBlock {
   /// Whether this paragraph carries a locally saved 划线.
   final bool underlined;
 
+  /// Resolved manual underline color, including the theme fallback.
+  final Color? underlineColor;
+
   const ReaderContentBlock({
     required this.index,
     required this.text,
@@ -271,6 +274,7 @@ class ReaderContentBlock {
     this.bubbleCount,
     this.bubbleVariant,
     this.underlined = false,
+    this.underlineColor,
     this.blkSpans = const [],
   });
 
@@ -560,6 +564,8 @@ class ReaderChapterLayout {
     Map<int, int> paragraphBubbles = const {},
     Map<int, ParagraphBubbleVariant> paragraphBubbleVariants = const {},
     Set<int> underlinedParagraphs = const {},
+    Map<int, Color> paragraphUnderlineColors = const {},
+    Color? defaultParagraphUnderlineColor,
     Map<int, List<ChapterImage>> inlineImages = const {},
     double inlineImageHeight = .65,
     Widget Function(int paraIndex, int count, ParagraphBubbleVariant variant)?
@@ -685,6 +691,9 @@ class ReaderChapterLayout {
           : null;
       final underlined =
           textId != null && underlinedParagraphs.contains(textId);
+      final underlineColor = underlined
+          ? paragraphUnderlineColors[textId] ?? defaultParagraphUnderlineColor
+          : null;
       final block = element is ChapterImage
           ? _measureImage(
               element,
@@ -732,6 +741,7 @@ class ReaderChapterLayout {
               bubbleVariant: bubbleVariant,
               bubble: bubble,
               underlined: underlined,
+              underlineColor: underlineColor,
             );
       blocks.add(block);
       // An absent title contributes neither text nor a leading newline.
@@ -1228,6 +1238,7 @@ class ReaderChapterLayout {
     ParagraphBubbleVariant? bubbleVariant,
     Widget? bubble,
     bool underlined = false,
+    Color? underlineColor,
   }) {
     final title = index == 0;
     if (title) {
@@ -1246,7 +1257,7 @@ class ReaderChapterLayout {
         : TextDecoration.none;
     final bodyStyle = style.copyWith(
       decoration: decoration,
-      decorationColor: style.color,
+      decorationColor: underlineColor ?? style.color,
       decorationStyle: TextDecorationStyle.solid,
       decorationThickness: 1.6,
     );
@@ -1302,6 +1313,7 @@ class ReaderChapterLayout {
         bubbleCount: bubbleCount,
         bubbleVariant: bubbleVariant,
         underlined: underlined,
+        underlineColor: underlined ? (underlineColor ?? style.color) : null,
       );
     }
     final painter = TextPainter(
@@ -1395,6 +1407,7 @@ class ReaderChapterLayout {
         bubbleCount: bubbleCount,
         bubbleVariant: bubbleVariant,
         underlined: underlined,
+        underlineColor: underlined ? (underlineColor ?? style.color) : null,
       );
     } finally {
       painter.dispose();

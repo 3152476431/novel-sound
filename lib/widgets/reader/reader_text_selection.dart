@@ -823,20 +823,23 @@ class ReaderBlockMarkPainter extends CustomPainter {
         );
       }
     }
-    final line = Paint()
-      ..color = underlineColor
-      ..strokeWidth = 1.6;
-    final dashed = Paint()
-      ..color = underlineColor
-      ..strokeWidth = 1.4
-      ..strokeCap = StrokeCap.round;
     for (final underline in rangeUnderlines) {
+      final color = underline.payload == null && underline.color != null
+          ? Color(underline.color!)
+          : underlineColor;
       if (underline.deletion) {
-        _paintDeletionCaret(canvas, underline);
+        _paintDeletionCaret(canvas, underline, color);
         continue;
       }
       final range = blockSelectionRange(block, underline.start, underline.end);
       if (range == null) continue;
+      final line = Paint()
+        ..color = color
+        ..strokeWidth = 1.6;
+      final dashed = Paint()
+        ..color = color
+        ..strokeWidth = 1.4
+        ..strokeCap = StrokeCap.round;
       for (final rect in _lineRects(range.$1, range.$2)) {
         if (underline.dashed) {
           _strokeDashedRow(canvas, rect, dashed);
@@ -847,7 +850,11 @@ class ReaderBlockMarkPainter extends CustomPainter {
     }
   }
 
-  void _paintDeletionCaret(Canvas canvas, ReaderRangeUnderline underline) {
+  void _paintDeletionCaret(
+    Canvas canvas,
+    ReaderRangeUnderline underline,
+    Color color,
+  ) {
     final local = (underline.start - block.start).clamp(0, block.text.length);
     final line = lineForOffset(block, local);
     final leading = block.isTitle ? 0 : 1;

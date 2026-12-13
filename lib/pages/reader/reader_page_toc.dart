@@ -313,6 +313,8 @@ extension _ReaderToc on _ReaderPageState {
                 bookmarkStore: _bookmarkStore,
                 underlineStore:
                     widget.underlineStore ?? ReaderUnderlineStore.instance,
+                title: widget.title,
+                author: _shelfEntry.author,
                 underlinesOnly: true,
                 onBookmark: (mark) => Navigator.pop(notesContext, mark),
                 onUnderline: (mark) => Navigator.pop(notesContext, mark),

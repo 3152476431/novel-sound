@@ -94,6 +94,11 @@ extension _ReaderJoinedContent on _ReaderPageState {
           ? ideas.bubbleVariants
           : const {},
       underlinedParagraphs: marks.ids,
+      paragraphUnderlineColors: {
+        for (final entry in marks.paragraphColors.entries)
+          entry.key: Color(entry.value),
+      },
+      defaultParagraphUnderlineColor: _effectivePreset.selectionUnderlineColor,
       bubbleBuilder: (paraIndex, count, variant) => ReaderParagraphBubble(
         count: count,
         metrics: ReaderBubbleMetrics.forFontSize(
@@ -118,6 +123,10 @@ extension _ReaderJoinedContent on _ReaderPageState {
       layout,
       ideas: ideas,
       underlines: marks.ids,
+      paragraphUnderlineColors: {
+        for (final entry in marks.paragraphColors.entries)
+          entry.key: Color(entry.value),
+      },
       rangeUnderlines: marks.ranges,
       displayRevision: view.composition.displayRevision,
       sceneRevision: _readerSceneRevision,
@@ -137,19 +146,39 @@ extension _ReaderJoinedContent on _ReaderPageState {
     }
   }
 
-  Future<({Set<int> ids, List<ReaderRangeUnderline> ranges})> _joinedMarks(
-    Chapter chapter,
-  ) async {
+  Future<
+    ({
+      Set<int> ids,
+      Map<int, int> paragraphColors,
+      List<ReaderRangeUnderline> ranges,
+    })
+  >
+  _joinedMarks(Chapter chapter) async {
     if (widget.underlineStore == null && !ReaderUnderlineStore.hiveReady) {
-      return (ids: <int>{}, ranges: <ReaderRangeUnderline>[]);
+      return (
+        ids: <int>{},
+        paragraphColors: <int, int>{},
+        ranges: <ReaderRangeUnderline>[],
+      );
     }
     final store = widget.underlineStore ?? ReaderUnderlineStore.instance;
     try {
       final saved = await store.load(widget.bookId, chapter.itemId);
       final ranges = await store.loadRanges(widget.bookId, chapter.itemId);
-      return (ids: {for (final mark in saved.values) mark.id}, ranges: ranges);
+      return (
+        ids: {for (final mark in saved.values) mark.id},
+        paragraphColors: {
+          for (final mark in saved.values)
+            if (mark.color != null) mark.id: mark.color!,
+        },
+        ranges: ranges,
+      );
     } catch (_) {
-      return (ids: <int>{}, ranges: <ReaderRangeUnderline>[]);
+      return (
+        ids: <int>{},
+        paragraphColors: <int, int>{},
+        ranges: <ReaderRangeUnderline>[],
+      );
     }
   }
 
@@ -180,6 +209,10 @@ extension _ReaderJoinedContent on _ReaderPageState {
         _chapterLayout = chapter.layout;
         _ideas = chapter.ideas;
         _underlines = chapter.underlines;
+        _paragraphUnderlineColors = {
+          for (final entry in chapter.paragraphUnderlineColors.entries)
+            entry.key: entry.value.toARGB32(),
+        };
         _rangeUnderlines = chapter.rangeUnderlines;
         _layoutIdeasRevision = ++_ideasRevision;
         _layoutUnderlineRevision = ++_underlineRevision;
@@ -227,6 +260,10 @@ extension _ReaderJoinedContent on _ReaderPageState {
         layout,
         ideas: _ideas,
         underlines: _underlines,
+        paragraphUnderlineColors: {
+          for (final entry in _paragraphUnderlineColors.entries)
+            entry.key: Color(entry.value),
+        },
         rangeUnderlines: _rangeUnderlines,
         displayRevision: _aiRevision,
         sceneRevision: _layoutSceneRevision,
