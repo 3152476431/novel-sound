@@ -214,10 +214,7 @@ mixin _LibraryPageActions on _LibraryPageStateBase {
   }
 
   void _openSearch() {
-    Navigator.push(
-      context,
-      SearchRoute.open<void>(context, builder: (_) => const SearchPage()),
-    );
+    unawaited(openBookSourceSearch(context));
   }
 
   /// 优先用缓存续读；未命中时保留离线阅读与详情页加载入口。

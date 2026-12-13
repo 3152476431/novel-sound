@@ -9,16 +9,21 @@ extension _ReaderBookPanel on _ReaderPageState {
       !_readerBookIsImported &&
       (_shelfEntry.source == 'fanqie' || isShuqiItem(_shelfEntry));
 
-  // AuthorPage uses the Fanqie author API; other sources have no matching route.
+  // AuthorPage uses the Fanqie author API; disabled under strict separation.
   bool get _canOpenReaderAuthor =>
-      !_readerBookIsImported && _shelfEntry.source == 'fanqie';
+      !_readerBookIsImported &&
+      !PluginManager.instance.sourceSeparationEnabled &&
+      _shelfEntry.source == 'fanqie';
 
   Future<BookDetail> _loadReaderBookDetail() async {
     final supplied = widget.bookDetail;
     if (supplied != null) return supplied;
     final loader = widget.bookDetailLoader;
     if (_readerBookIsImported ||
-        (loader == null && (widget.localOnly || isShuqiItem(_shelfEntry)))) {
+        (loader == null &&
+            (widget.localOnly ||
+                PluginManager.instance.sourceSeparationEnabled ||
+                isShuqiItem(_shelfEntry)))) {
       final book = _shelfEntry;
       return BookDetail(
         bookId: book.id,
@@ -135,6 +140,10 @@ extension _ReaderBookPanel on _ReaderPageState {
     _setControlsVisible(false);
     _readerPanelOpen = false;
     _syncDesktopShell();
+    if (PluginManager.instance.sourceSeparationEnabled) {
+      await openBookDetail(context, _shelfEntry);
+      return;
+    }
     await Navigator.push<void>(
       context,
       MaterialPageRoute(

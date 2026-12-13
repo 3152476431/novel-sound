@@ -32,6 +32,7 @@ import '../models/media_id.dart';
 import '../services/backend_transport.dart' show BackendRequest;
 import '../services/platform_capabilities.dart';
 import '../services/player_history.dart';
+import '../services/plugin_manager.dart';
 import '../services/video_catalogue.dart';
 import '../widgets/reader/reader_video_button.dart';
 import '../widgets/reader/reader_listen_button.dart';

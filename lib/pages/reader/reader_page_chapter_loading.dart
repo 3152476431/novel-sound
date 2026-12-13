@@ -618,14 +618,32 @@ extension _ReaderPageChapterLoading on _ReaderPageState {
           ImportedBookStore.isLocalBookId(widget.bookId)) {
         throw const ApiException('此来源的章节未缓存，请从书籍详情重新打开');
       }
-      final request = _chapterRequestHandles.start(chapter.itemId);
-      try {
-        content = await ApiClient.instance.withCancellation(
-          request,
-          () => ApiClient.instance.chapterContent(chapter.itemId),
+      if (PluginManager.instance.sourceSeparationEnabled) {
+        final plugin = PluginManager.instance.resolvePluginForItemSource(
+          _shelfEntry.source,
         );
-      } finally {
-        _chapterRequestHandles.finish(chapter.itemId, request);
+        if (plugin == null || !plugin.supportsContent) {
+          throw const ApiException('默认官方书源插件未启用或已卸载，请先启用或恢复默认官方插件');
+        }
+        final res = await PluginManager.instance.content(
+          plugin,
+          widget.bookId,
+          chapter.itemId,
+        );
+        content = ChapterContent.fromPlainText(
+          res.paragraphs.join('\n'),
+          illustrationsChecked: true,
+        );
+      } else {
+        final request = _chapterRequestHandles.start(chapter.itemId);
+        try {
+          content = await ApiClient.instance.withCancellation(
+            request,
+            () => ApiClient.instance.chapterContent(chapter.itemId),
+          );
+        } finally {
+          _chapterRequestHandles.finish(chapter.itemId, request);
+        }
       }
     } else {
       final text = await loader(chapter);

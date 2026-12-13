@@ -24,6 +24,7 @@ import '../services/chapter_cache_store.dart';
 import '../services/chapter_download.dart';
 import '../services/reader_chapter_order.dart';
 import '../services/connectivity_status.dart';
+import '../services/legado_reader_bridge.dart';
 import '../services/library_store.dart';
 import '../services/media_history_store.dart';
 import '../services/player_history.dart';
@@ -2699,6 +2700,10 @@ Future<void> openBookDetail(
   BookOpenEntry entry = BookOpenEntry.discover,
 }) async {
   if (!DramaFeaturePreferences.allowsKind(item.kind)) return;
+  if (LegadoReaderBridge.isLegadoItem(item)) {
+    await LegadoReaderBridge.openFromShelfOrHistory(context, item);
+    return;
+  }
   // 书旗条目走自己的详情页：它的 bookId 是另一套命名空间，番茄的 DetailPage
   // 会拿这个 id 去查番茄接口，必然查不到。
   if (isShuqiItem(item)) {

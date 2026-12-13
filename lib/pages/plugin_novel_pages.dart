@@ -430,6 +430,12 @@ class _PluginNovelDetailPageState extends State<PluginNovelDetailPage> {
   }
 
   void _openInMainReader(int index) {
+    if (!widget.plugin.supportsContent) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('当前书源「${widget.plugin.name}」未声明「正文」能力（已降级）')),
+      );
+      return;
+    }
     final readerChapters = _chapters
         .map(
           (c) => Chapter(

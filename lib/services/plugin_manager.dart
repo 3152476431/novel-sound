@@ -38,21 +38,26 @@ const List<BundledOfficialPlugin> kBundledOfficialPlugins = [
   ),
 ];
 
-bool _isOlderSemver(String installed, String bundled) {
+/// Compares two dot-separated plugin version strings (`<0` if [a] < [b],
+/// `0` if equal, `>0` if [a] > [b]).
+int comparePluginSemver(String a, String b) {
   List<int> parse(String v) => v
       .split('.')
       .map((s) => int.tryParse(s.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0)
       .toList(growable: false);
-  final a = parse(installed);
-  final b = parse(bundled);
-  final len = a.length > b.length ? a.length : b.length;
+  final pa = parse(a);
+  final pb = parse(b);
+  final len = pa.length > pb.length ? pa.length : pb.length;
   for (var i = 0; i < len; i++) {
-    final av = i < a.length ? a[i] : 0;
-    final bv = i < b.length ? b[i] : 0;
-    if (av != bv) return av < bv;
+    final av = i < pa.length ? pa[i] : 0;
+    final bv = i < pb.length ? pb[i] : 0;
+    if (av != bv) return av.compareTo(bv);
   }
-  return false;
+  return 0;
 }
+
+bool _isOlderSemver(String installed, String bundled) =>
+    comparePluginSemver(installed, bundled) < 0;
 
 class PluginInspection {
   const PluginInspection({
@@ -326,6 +331,20 @@ class PluginDiscoverItem {
     );
   }
 
+  Map<String, dynamic> toJson() => {
+    'bookId': bookId,
+    'title': title,
+    'author': author,
+    'category': category,
+    'intro': intro,
+    'latestChapter': latestChapter,
+    'status': status,
+    'tags': tags,
+    'coverUrl': coverUrl,
+    'hot': hot,
+    'wordCount': wordCount,
+  };
+
   static PluginDiscoverItem fromJson(Map<String, dynamic> j) =>
       PluginDiscoverItem(
         bookId: (j['bookId'] ?? '').toString(),
@@ -594,9 +613,17 @@ class PluginManager extends ChangeNotifier {
   final List<InstalledPlugin> _plugins = [];
   final Set<String> _uninstalledBuiltInIds = {};
   final Set<String> _corruptedPluginIds = {};
+  final Set<String> _loadedPluginKeys = {};
   String? _activeSourceId;
   bool _ready = false;
   Future<void>? _initFuture;
+
+  String _loadKeyFor(InstalledPlugin plugin) =>
+      '${plugin.id}@${plugin.version}:${plugin.zipPath}';
+
+  void _invalidateLoadedPlugin(String id) {
+    _loadedPluginKeys.removeWhere((k) => k.startsWith('$id@'));
+  }
 
   bool get isInitialized => _ready;
 
@@ -907,6 +934,7 @@ class PluginManager extends ChangeNotifier {
     bool? preserveEnabled,
   }) async {
     PluginHostFfi.tryOpen()?.unloadPlugin(bundled.id);
+    _invalidateLoadedPlugin(bundled.id);
     final docsDir = await _resolveDocsDir();
     final pluginDir = Directory(p.join(docsDir.path, 'plugins', bundled.id));
     await pluginDir.create(recursive: true);
@@ -952,6 +980,7 @@ class PluginManager extends ChangeNotifier {
       if (existing != null && !needsRepair) continue;
       if (needsRepair) {
         PluginHostFfi.tryOpen()?.unloadPlugin(bundled.id);
+        _invalidateLoadedPlugin(bundled.id);
       }
       final item = await _installBundledAsset(bundled);
       _corruptedPluginIds.remove(bundled.id);
@@ -999,6 +1028,7 @@ class PluginManager extends ChangeNotifier {
     // Unload any previously loaded WASM instance before replacing plugin.zip.
     if (existing != null) {
       PluginHostFfi.tryOpen()?.unloadPlugin(existing.id);
+      _invalidateLoadedPlugin(existing.id);
     }
 
     final docsDir = await _resolveDocsDir();
@@ -1040,6 +1070,31 @@ class PluginManager extends ChangeNotifier {
     return installed;
   }
 
+  /// Repair a corrupted built-in official plugin directly from bundled assets.
+  Future<InstalledPlugin?> repairPlugin(String id) async {
+    await init();
+    BundledOfficialPlugin? target;
+    for (final b in kBundledOfficialPlugins) {
+      if (b.id == id) {
+        target = b;
+        break;
+      }
+    }
+    if (target == null) return null;
+    final existing = findById(id);
+    PluginHostFfi.tryOpen()?.unloadPlugin(id);
+    _invalidateLoadedPlugin(id);
+    final repaired = await _installBundledAsset(
+      target,
+      preserveEnabled: existing?.enabled ?? true,
+    );
+    _uninstalledBuiltInIds.remove(id);
+    _corruptedPluginIds.remove(id);
+    await _save();
+    notifyListeners();
+    return repaired;
+  }
+
   Future<void> setEnabled(String id, bool enabled) async {
     await init();
     final idx = _plugins.indexWhere((e) => e.id == id);
@@ -1047,6 +1102,12 @@ class PluginManager extends ChangeNotifier {
     _plugins[idx] = _plugins[idx].copyWith(enabled: enabled);
     if (!enabled) {
       PluginHostFfi.tryOpen()?.unloadPlugin(id);
+      _invalidateLoadedPlugin(id);
+      if (_activeSourceId == id && id != defaultOfficialPluginId) {
+        _activeSourceId = null;
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.remove(_activeSourcePrefsKey);
+      }
     }
     await _save();
     notifyListeners();
@@ -1058,6 +1119,7 @@ class PluginManager extends ChangeNotifier {
     if (idx < 0) return;
     final removed = _plugins.removeAt(idx);
     PluginHostFfi.tryOpen()?.unloadPlugin(id);
+    _invalidateLoadedPlugin(id);
     if (_activeSourceId == id) {
       _activeSourceId = null;
       final prefs = await SharedPreferences.getInstance();
@@ -1081,6 +1143,7 @@ class PluginManager extends ChangeNotifier {
     _plugins.clear();
     _uninstalledBuiltInIds.clear();
     _corruptedPluginIds.clear();
+    _loadedPluginKeys.clear();
     _activeSourceId = null;
     _ready = false;
     _initFuture = null;
@@ -1096,24 +1159,7 @@ class PluginManager extends ChangeNotifier {
     String genre = '全部',
     int limit = 20,
   }) async {
-    final host = PluginHostFfi.tryOpen();
-    if (host == null) {
-      throw StateError('WASM 插件宿主库未加载');
-    }
-    if (!Platform.environment.containsKey('FLUTTER_TEST') &&
-        plugin.signedRequestHosts.isNotEmpty &&
-        !BackendService.instance.isRunning) {
-      await BackendService.instance.start();
-    }
-    final baseUrl = BackendService.instance.baseUrl;
-    if (baseUrl.isNotEmpty) {
-      host.setCoreProxy(baseUrl);
-    }
-    final loaded = host.loadPlugin(plugin.zipPath);
-    if (loaded['ok'] != true) {
-      throw StateError((loaded['error'] ?? '插件加载失败').toString());
-    }
-    final res = host.invoke(plugin.id, 'discover', {
+    final res = await _invokeRaw(plugin, 'discover', {
       'channel': 'short_drama',
       'category': 'all',
       'filters': {
@@ -1127,9 +1173,6 @@ class PluginManager extends ChangeNotifier {
       'cursor': null,
       'limit': limit,
     });
-    if (res['ok'] != true) {
-      throw StateError((res['error'] ?? '插件调用失败').toString());
-    }
     final envelope = jsonDecode((res['response'] ?? '{}').toString()) as Map;
     if (envelope['ok'] != true) {
       throw StateError((envelope['error'] ?? '插件返回错误').toString());
@@ -1147,11 +1190,18 @@ class PluginManager extends ChangeNotifier {
     );
   }
 
-  Future<Map<String, dynamic>> _invokeEnvelope(
+  Future<Map<String, dynamic>> _invokeRaw(
     InstalledPlugin plugin,
     String op,
     Map<String, dynamic> req,
   ) async {
+    if (isPluginCorrupted(plugin)) {
+      PluginHostFfi.tryOpen()?.unloadPlugin(plugin.id);
+      _invalidateLoadedPlugin(plugin.id);
+      _corruptedPluginIds.add(plugin.id);
+      notifyListeners();
+      throw StateError('插件文件缺失或已损坏，请修复或恢复默认插件');
+    }
     final host = PluginHostFfi.tryOpen();
     if (host == null) {
       throw StateError('WASM 插件宿主库未加载');
@@ -1161,23 +1211,39 @@ class PluginManager extends ChangeNotifier {
         !BackendService.instance.isRunning) {
       await BackendService.instance.start();
     }
+    final baseUrl = BackendService.instance.baseUrl;
+    final loadKey = _loadKeyFor(plugin);
+    final needsLoad = !_loadedPluginKeys.contains(loadKey);
+    final res = await PluginHostFfi.invokeInIsolate(
+      zipPath: plugin.zipPath,
+      pluginId: plugin.id,
+      op: op,
+      req: req,
+      needsLoad: needsLoad,
+      coreProxyBaseUrl: baseUrl.isNotEmpty ? baseUrl : null,
+    );
+    if (res['stage'] == 'load' && res['ok'] != true) {
+      final err = (res['error'] ?? '插件加载失败').toString();
+      _invalidateLoadedPlugin(plugin.id);
+      _corruptedPluginIds.add(plugin.id);
+      notifyListeners();
+      throw StateError(err);
+    }
+    if (res['ok'] != true) {
+      throw StateError((res['error'] ?? '插件调用失败').toString());
+    }
+    _loadedPluginKeys.add(loadKey);
+    _corruptedPluginIds.remove(plugin.id);
+    return res;
+  }
+
+  Future<Map<String, dynamic>> _invokeEnvelope(
+    InstalledPlugin plugin,
+    String op,
+    Map<String, dynamic> req,
+  ) async {
     for (var attempt = 0; attempt < 2; attempt++) {
-      final baseUrl = BackendService.instance.baseUrl;
-      if (baseUrl.isNotEmpty) {
-        host.setCoreProxy(baseUrl);
-      }
-      final loaded = host.loadPlugin(plugin.zipPath);
-      if (loaded['ok'] != true) {
-        final err = (loaded['error'] ?? '插件加载失败').toString();
-        _corruptedPluginIds.add(plugin.id);
-        notifyListeners();
-        throw StateError(err);
-      }
-      _corruptedPluginIds.remove(plugin.id);
-      final res = host.invoke(plugin.id, op, req);
-      if (res['ok'] != true) {
-        throw StateError((res['error'] ?? '插件调用失败').toString());
-      }
+      final res = await _invokeRaw(plugin, op, req);
       final envelope = jsonDecode((res['response'] ?? '{}').toString()) as Map;
       if (envelope['ok'] == true) {
         return (envelope['data'] as Map).cast<String, dynamic>();

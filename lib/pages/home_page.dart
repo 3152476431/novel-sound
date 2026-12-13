@@ -26,7 +26,6 @@ import '../services/plugin_manager.dart';
 import '../widgets/book_source_switcher.dart';
 import '../widgets/plugin_source_unavailable_view.dart';
 import 'legado_book_pages.dart';
-import 'plugin_novel_pages.dart';
 import 'plugin_source_pages.dart';
 import '../widgets/home/classic_home_feed_states.dart';
 import '../widgets/home/classic_home_skeleton.dart';
@@ -52,7 +51,6 @@ import 'cached_book_reader.dart';
 import 'category_page.dart';
 import 'detail_page.dart';
 import 'rank_page.dart';
-import 'search_page.dart';
 import 'home_provider.dart';
 
 /// 书城首页：以书为主的书架。
@@ -586,6 +584,7 @@ class _HomePageState extends ConsumerState<HomePage> {
                         if (PluginManager.instance.sourceSeparationEnabled) {
                           return const PluginSourceUnavailableView(
                             featureLabel: '书城首页',
+                            reserveBottomDockClearance: true,
                           );
                         }
                         return LayoutBuilder(
@@ -1066,62 +1065,26 @@ class _HomePageState extends ConsumerState<HomePage> {
       SliverToBoxAdapter(child: SizedBox(height: homeBottomClearance(context)));
 
   void _openSearch() {
-    final activeLegado = LegadoSourceStore.instance.activeSource;
-    if (activeLegado != null) {
-      Navigator.push(
-        context,
-        MaterialPageRoute<void>(
-          builder: (_) => LegadoSearchPage(initialSource: activeLegado),
-        ),
-      );
-      return;
-    }
-    final active = PluginManager.instance.effectiveActivePlugin;
-    if (active != null) {
-      Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (_) => active.supportsSearch
-              ? PluginNovelSearchPage(plugin: active)
-              : PluginSourceSearchDegradedPage(plugin: active),
-        ),
-      );
-      return;
-    }
-    if (PluginManager.instance.sourceSeparationEnabled) {
-      Navigator.push(
-        context,
-        MaterialPageRoute<void>(
-          builder: (routeCtx) => Scaffold(
-            appBar: AppBar(title: const Text('搜索')),
-            body: PluginSourceUnavailableView(
-              featureLabel: '搜索',
-              onRecovered: (plugin) {
-                Navigator.pushReplacement<void, void>(
-                  routeCtx,
-                  MaterialPageRoute<void>(
-                    builder: (_) => plugin.supportsSearch
-                        ? PluginNovelSearchPage(plugin: plugin)
-                        : PluginSourceSearchDegradedPage(plugin: plugin),
-                  ),
-                );
-              },
-            ),
-          ),
-        ),
-      );
-      return;
-    }
-    Navigator.push(
-      context,
-      SearchRoute.open<void>(context, builder: (_) => const SearchPage()),
-    );
+    unawaited(openBookSourceSearch(context));
   }
 
   /// 官方搜索行右上角的「分类」入口（`alx.xml` `i_y`）。官方点它走
   /// `turnToCategoryTab` → `//category` 路由（`BookCategoryActivity` →
   /// `KmpCategoryFragment`）；这里打开同结构的分类页。
   void _openCategory() {
+    final activeLegado = LegadoSourceStore.instance.activeSource;
+    if (activeLegado != null) {
+      Navigator.push(
+        context,
+        MaterialPageRoute<void>(
+          builder: (_) => Scaffold(
+            appBar: AppBar(title: Text('${activeLegado.bookSourceName} · 分类')),
+            body: LegadoSourceHomeBody(source: activeLegado),
+          ),
+        ),
+      );
+      return;
+    }
     final active = PluginManager.instance.effectiveActivePlugin;
     if (active != null) {
       Navigator.push(
@@ -1166,6 +1129,19 @@ class _HomePageState extends ConsumerState<HomePage> {
   /// Note: 榜单目录与 rank_id 的来源 — 见
   /// .agents/notes/implemented/feature/2026-09-11-discovery-pages.md
   void _openRanks() {
+    final activeLegado = LegadoSourceStore.instance.activeSource;
+    if (activeLegado != null) {
+      Navigator.push(
+        context,
+        MaterialPageRoute<void>(
+          builder: (_) => Scaffold(
+            appBar: AppBar(title: Text('${activeLegado.bookSourceName} · 榜单')),
+            body: LegadoSourceHomeBody(source: activeLegado),
+          ),
+        ),
+      );
+      return;
+    }
     final active = PluginManager.instance.effectiveActivePlugin;
     if (active != null) {
       Navigator.push(

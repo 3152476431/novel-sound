@@ -11,6 +11,7 @@ extension _ReaderPageVideo on _ReaderPageState {
     if (!DramaFeaturePreferences.instance.enabled.value ||
         !supportsVideoPlayback ||
         widget.localOnly ||
+        PluginManager.instance.sourceSeparationEnabled ||
         _chapters.isEmpty ||
         !_preferencesReady ||
         !_preferences.showVideoButton ||
