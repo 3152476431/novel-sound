@@ -536,6 +536,7 @@ class _ReaderPageState extends State<ReaderPage>
     if (_routeCurrent != current) {
       _routeCurrent = current;
       if (!current) {
+        ++_chapterPrefetchGeneration;
         _pauseAutoTurn();
         _cancelVideoOpen();
         _dismissReaderNotice();

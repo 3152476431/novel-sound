@@ -494,6 +494,20 @@ class _ReaderPreferencesPageState extends State<ReaderPreferencesPage>
                   (value) => value.copyWith(continuousReading: enabled),
                 ),
               ),
+              _sliderRow(
+                label: '相邻章节预下载',
+                value: _value.neighborChapterPrefetchCount.toDouble(),
+                min: 0,
+                max: 3,
+                divisions: 3,
+                format: (value) =>
+                    value.round() == 0 ? '关闭' : '前后各 ${value.round()} 章',
+                onChanged: (value) => _apply(
+                  (preferences) => preferences.copyWith(
+                    neighborChapterPrefetchCount: value.round(),
+                  ),
+                ),
+              ),
             ]),
             const SizedBox(height: 14),
             _card([
