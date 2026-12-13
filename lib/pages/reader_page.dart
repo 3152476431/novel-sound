@@ -298,6 +298,7 @@ class _ReaderPageState extends State<ReaderPage>
 
   Future<void> _onReplacementChanged() async {
     if (!mounted || _loading || _error != null) return;
+    _closeSearchSession();
     final generation = ++_replacementGeneration;
     final loadGeneration = _loadGeneration;
     final chapter = _chapter;
