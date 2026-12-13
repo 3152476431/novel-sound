@@ -631,6 +631,7 @@ mixin _LibraryPageActions on _LibraryPageStateBase {
         onBookImported: (book) async {
           await ShelfStore.instance.add(book.toMediaItem());
         },
+        selectTxtEncoding: _selectImportTxtEncoding,
       );
     } finally {
       if (dialogContext != null && dialogContext!.mounted) {
@@ -705,6 +706,41 @@ mixin _LibraryPageActions on _LibraryPageStateBase {
       ),
     );
   }
+
+  Future<TxtEncoding?> _selectImportTxtEncoding(String fileName) =>
+      showDialog<TxtEncoding>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          key: const ValueKey('txt-import-encoding-dialog'),
+          title: const Text('请选择 TXT 编码'),
+          content: SizedBox(
+            width: 360,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text('无法可靠判断「$fileName」的编码，请选择原文件使用的编码。'),
+                for (final encoding in const [
+                  TxtEncoding.utf8,
+                  TxtEncoding.utf16Le,
+                  TxtEncoding.utf16Be,
+                  TxtEncoding.gbk,
+                ])
+                  ListTile(
+                    key: ValueKey('txt-import-encoding-${encoding.name}'),
+                    title: Text(encoding.label),
+                    onTap: () => Navigator.pop(dialogContext, encoding),
+                  ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('取消此文件'),
+            ),
+          ],
+        ),
+      );
 
   void _openSearch() {
     unawaited(openBookSourceSearch(context));

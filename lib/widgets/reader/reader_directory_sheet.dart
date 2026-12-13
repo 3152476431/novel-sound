@@ -16,6 +16,7 @@ import '../../services/ai_reading/ai_models.dart';
 import '../../services/app_theme_style.dart';
 import '../../services/book_txt_export.dart';
 import '../../services/chapter_text_formatter.dart';
+import '../../services/imported_book_store.dart';
 import '../../services/reader_bookmark_store.dart';
 import '../../services/reader_chapter_order.dart';
 import '../../services/reader_epub_document.dart';
@@ -61,6 +62,7 @@ class ReaderDirectorySheet extends StatefulWidget {
     this.onResplitToc,
     this.epubNavigation = const [],
     this.onEpubNavigationSelected,
+    this.canExportOriginalTxt = false,
   });
 
   final List<Chapter> chapters;
@@ -93,6 +95,7 @@ class ReaderDirectorySheet extends StatefulWidget {
   final VoidCallback? onResplitToc;
   final List<ReaderEpubNavigationNode> epubNavigation;
   final ValueChanged<ReaderEpubNavigationNode>? onEpubNavigationSelected;
+  final bool canExportOriginalTxt;
 
   @override
   State<ReaderDirectorySheet> createState() => _ReaderDirectorySheetState();
@@ -121,7 +124,15 @@ class _EpubNavigationRow {
   final String keyPath;
 }
 
-enum _TocMenu { reverse, replace, wordCount, resplitTxt, json, markdown }
+enum _TocMenu {
+  reverse,
+  replace,
+  wordCount,
+  resplitTxt,
+  originalTxt,
+  json,
+  markdown,
+}
 
 enum _BookmarkAction { edit, delete, copy }
 
@@ -752,6 +763,8 @@ class _ReaderDirectorySheetState extends State<ReaderDirectorySheet>
             Navigator.of(context).pop();
           }
           widget.onResplitToc?.call();
+        case _TocMenu.originalTxt:
+          await _exportImportedOriginal();
         case _TocMenu.json:
           await _exportBookmarks(markdown: false);
         case _TocMenu.markdown:
@@ -759,6 +772,31 @@ class _ReaderDirectorySheetState extends State<ReaderDirectorySheet>
       }
     } catch (error) {
       _message('目录操作失败：$error');
+    }
+  }
+
+  Future<void> _exportImportedOriginal() async {
+    if (_exporting) return;
+    setState(() => _exporting = true);
+    try {
+      final original = await ImportedBookStore.instance
+          .readTxtOriginalForExport(widget.bookId);
+      final title = widget.title.isEmpty ? widget.bookId : widget.title;
+      final target = await const PlatformTxtSink().saveBytes(
+        fileName: exportFileName('$title-原文'),
+        bytes: original.bytes,
+      );
+      _message(
+        original.isExactBytes
+            ? '已导出原始 TXT 字节：${target.path}'
+            : '旧书未保留原始字节，已从可读原文重建 UTF-8 文件：${target.path}',
+      );
+    } on ExportWriteException catch (error) {
+      _message(error.cancelled ? '已取消导出' : '导出失败：${error.message}');
+    } catch (error) {
+      _message('原文导出失败：$error');
+    } finally {
+      if (mounted) setState(() => _exporting = false);
     }
   }
 
@@ -1079,6 +1117,12 @@ class _ReaderDirectorySheetState extends State<ReaderDirectorySheet>
                 key: ValueKey('toc-menu-resplit-txt'),
                 value: _TocMenu.resplitTxt,
                 child: Text('TXT 目录规则与重切'),
+              ),
+            if (widget.canExportOriginalTxt)
+              const PopupMenuItem(
+                key: ValueKey('toc-menu-export-original-txt'),
+                value: _TocMenu.originalTxt,
+                child: Text('导出导入时原文'),
               ),
           ],
   );

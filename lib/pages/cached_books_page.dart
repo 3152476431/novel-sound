@@ -15,11 +15,14 @@
 // - The classic style keeps the original SettingsScaffold shell, summary card
 //   and SettingsGroupCard rows; both presentations share this page's State.
 //   Both presentations show separate chapter text and illustration sizes.
+import 'dart:async';
+
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_lucide/flutter_lucide.dart';
 
 import '../models/media_item.dart';
+import '../models/text_replacement_rule.dart';
 import '../services/api_client.dart';
 import '../services/book_txt_export.dart';
 import '../services/book_epub_export.dart';
@@ -29,6 +32,9 @@ import '../services/library_store.dart';
 import '../services/plugin_manager.dart';
 import '../services/reader_chapter_order.dart';
 import '../services/shuqi_reader_source.dart';
+import '../services/text_replacement_engine.dart';
+import '../services/text_replacement_store.dart';
+import '../services/txt_text_pipeline.dart';
 import '../widgets/app_ui/app_ui_scope.dart';
 import '../widgets/cache/cache_list_anchor.dart';
 import '../widgets/cache/cache_page_widgets.dart';
@@ -55,6 +61,8 @@ class CachedBooksPage extends StatefulWidget {
   exportShuqiChapterLoader;
   final TxtSink? exportSink;
   final EpubSink? exportEpubSink;
+  final Future<ChapterContent> Function(Chapter chapter, String rawText)?
+  exportReadingBodyTransformer;
 
   const CachedBooksPage({
     super.key,
@@ -66,6 +74,7 @@ class CachedBooksPage extends StatefulWidget {
     this.exportShuqiChapterLoader,
     this.exportSink,
     this.exportEpubSink,
+    this.exportReadingBodyTransformer,
   });
 
   @override
@@ -313,6 +322,17 @@ class _CachedBooksPageState extends State<CachedBooksPage> {
   /// Starts one whole-book export at a time. Its row can cancel fetching, but
   /// must wait for the platform result once saving begins.
   void _startExport(CachedBook book) {
+    unawaited(_configureAndStartExport(book));
+  }
+
+  Future<void> _configureAndStartExport(CachedBook book) async {
+    if (_export != null || _epubExport != null) return;
+    final options = await _chooseExportOptions();
+    if (!mounted) return;
+    if (options == null) {
+      _snack('已取消导出设置，未写入文件');
+      return;
+    }
     if (_export != null || _epubExport != null) return;
     final shuqiId = shuqiBookIdFromReaderId(book.id);
     if (book.id.startsWith('shuqi:') && shuqiId == null) {
@@ -336,13 +356,122 @@ class _CachedBooksPageState extends State<CachedBooksPage> {
         shuqiId: shuqiId,
         isActive: () => identical(_export, export) && export.value.running,
       ),
+      readingBodyTransformer: (chapter, rawText) async {
+        final injected = widget.exportReadingBodyTransformer;
+        if (injected != null) return injected(chapter, rawText);
+        await TextReplacementStore.instance.load();
+        final source = ChapterContent.fromCacheText(rawText);
+        final result = await TextReplacementEngine.instance.transform(
+          source: source,
+          chapterTitle: chapter.title,
+          snapshot: TextReplacementStore.instance.snapshot,
+          context: TextReplacementContext(
+            bookId: book.id,
+            bookTitle: book.title,
+          ),
+        );
+        if (result.error case final err?) throw StateError(err);
+        return result.content;
+      },
       sink: widget.exportSink ?? const PlatformTxtSink(),
     );
     export.addListener(_onExportChanged);
     _export = export;
     _exportBookId = book.id;
     setState(() {});
-    export.start(bookId: book.id, title: book.title);
+    export.start(bookId: book.id, title: book.title, options: options);
+  }
+
+  Future<TxtExportOptions?> _chooseExportOptions() {
+    var encoding = TxtEncoding.utf8;
+    var body = TxtExportBody.original;
+    return showDialog<TxtExportOptions>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          key: const ValueKey('book-txt-export-options'),
+          title: const Text('导出 TXT'),
+          content: SizedBox(
+            width: 390,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('保存编码'),
+                  RadioGroup<TxtEncoding>(
+                    groupValue: encoding,
+                    onChanged: (value) {
+                      if (value != null) {
+                        setDialogState(() => encoding = value);
+                      }
+                    },
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        for (final choice in TxtEncoding.values)
+                          RadioListTile<TxtEncoding>(
+                            key: ValueKey('txt-export-encoding-${choice.name}'),
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                            title: Text(choice.label),
+                            value: choice,
+                          ),
+                      ],
+                    ),
+                  ),
+                  const Divider(),
+                  const Text('导出正文'),
+                  RadioGroup<TxtExportBody>(
+                    groupValue: body,
+                    onChanged: (value) {
+                      if (value != null) {
+                        setDialogState(() => body = value);
+                      }
+                    },
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        for (final choice in TxtExportBody.values)
+                          RadioListTile<TxtExportBody>(
+                            key: ValueKey('txt-export-body-${choice.name}'),
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                            title: Text(
+                              choice == TxtExportBody.original
+                                  ? '原文（不应用阅读替换）'
+                                  : '阅读正文（应用替换与净化）',
+                            ),
+                            value: choice,
+                          ),
+                      ],
+                    ),
+                  ),
+                  const Text(
+                    'GBK 无法表示的字符会明确报错，文件不会以替代字符保存。',
+                    style: TextStyle(fontSize: 12),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              key: const ValueKey('txt-export-confirm'),
+              onPressed: () => Navigator.pop(
+                dialogContext,
+                TxtExportOptions(encoding: encoding, body: body),
+              ),
+              child: const Text('继续'),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   void _cancelExport() => _export?.cancel();

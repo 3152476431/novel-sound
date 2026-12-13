@@ -56,10 +56,11 @@ class DownloadsPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         when (call.method) {
             "saveText" -> {
                 val fileName = sanitize(call.argument<String>("fileName").orEmpty(), "book.txt")
-                val text = call.argument<String>("text").orEmpty()
+                val bytes = call.argument<ByteArray>("bytes")
+                    ?: call.argument<String>("text").orEmpty().toByteArray(Charsets.UTF_8)
                 io.execute {
                     val answer = try {
-                        save(ctx, fileName, text)
+                        save(ctx, fileName, bytes)
                     } catch (_: Exception) {
                         null
                     }
@@ -236,8 +237,7 @@ class DownloadsPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         return candidate
     }
 
-    private fun save(ctx: Context, fileName: String, text: String): Map<String, Any> {
-        val bytes = text.toByteArray(Charsets.UTF_8)
+    private fun save(ctx: Context, fileName: String, bytes: ByteArray): Map<String, Any> {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val resolver = ctx.contentResolver
             val pending = ContentValues().apply {

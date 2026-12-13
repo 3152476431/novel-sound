@@ -198,6 +198,7 @@ extension _ReaderToc on _ReaderPageState {
     epubNavigation: _epubDocument?.navigation ?? const [],
     onEpubNavigationSelected:
         onEpubNavigation ?? (entry) => unawaited(_openEpubNavigation(entry)),
+    canExportOriginalTxt: _isLocalTxtBook,
   );
 
   Future<void> _openTxtTocResplit() async {

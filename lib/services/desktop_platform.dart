@@ -949,20 +949,18 @@ class DesktopPlatform with WindowListener {
         }
       case 'fqapp/downloads':
         if (method == 'saveText') {
-          final path = await _save(
-            args['fileName'] as String,
-            Uint8List.fromList(utf8.encode(args['text'] as String)),
-            [
-              switch ((args['fileName'] as String)
-                  .split('.')
-                  .last
-                  .toLowerCase()) {
-                'json' => 'json',
-                'md' => 'md',
-                _ => 'txt',
-              },
-            ],
-          );
+          final fileName = args['fileName'] as String;
+          final rawBytes = args['bytes'];
+          final bytes = rawBytes is Uint8List
+              ? rawBytes
+              : Uint8List.fromList(utf8.encode(args['text'] as String));
+          final path = await _save(fileName, bytes, [
+            switch (fileName.split('.').last.toLowerCase()) {
+              'json' => 'json',
+              'md' => 'md',
+              _ => 'txt',
+            },
+          ]);
           if (path == null) {
             throw PlatformException(code: 'cancelled', message: '已取消保存');
           }
@@ -1704,16 +1702,7 @@ class DesktopPlatform with WindowListener {
       throw PlatformException(code: 'file_size', message: '书籍不能超过 32 MB');
     }
     final bytes = await file.readAsBytes();
-    final isTxt = entry.name.toLowerCase().endsWith('.txt');
-    final text = Platform.isLinux && isTxt
-        ? await decodeLinuxText(bytes)
-        : null;
-    return {
-      'name': entry.name,
-      'bytes': bytes,
-      'byteLength': bytes.length,
-      if (isTxt) 'text': text ?? decodeDesktopText(bytes),
-    };
+    return {'name': entry.name, 'bytes': bytes, 'byteLength': bytes.length};
   }
 
   Future<Map<String, dynamic>> _readPickedXFile(XFile file) async {
@@ -1721,16 +1710,7 @@ class DesktopPlatform with WindowListener {
       throw PlatformException(code: 'file_size', message: '书籍不能超过 32 MB');
     }
     final bytes = await file.readAsBytes();
-    final isTxt = file.name.toLowerCase().endsWith('.txt');
-    final text = Platform.isLinux && isTxt
-        ? await decodeLinuxText(bytes)
-        : null;
-    return {
-      'name': file.name,
-      'bytes': bytes,
-      'byteLength': bytes.length,
-      if (isTxt) 'text': text ?? decodeDesktopText(bytes),
-    };
+    return {'name': file.name, 'bytes': bytes, 'byteLength': bytes.length};
   }
 }
 
