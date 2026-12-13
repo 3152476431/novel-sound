@@ -438,6 +438,7 @@ final class SystemTtsBridge: NSObject, FlutterStreamHandler, AVSpeechSynthesizer
   private var utterances: [ObjectIdentifier: String] = [:]
   private var voice: AVSpeechSynthesisVoice?
   private var rate = AVSpeechUtteranceDefaultSpeechRate
+  private var pitch: Float = 1
   private var volume: Float = 1
 
   static func register(messenger: FlutterBinaryMessenger) {
@@ -465,9 +466,24 @@ final class SystemTtsBridge: NSObject, FlutterStreamHandler, AVSpeechSynthesizer
         return ["package": package, "label": "\(voice.name) (\(voice.language))"]
       }
       result(["defaultEngine": "ios", "engines": [["package": "ios", "label": "系统默认语音"]] + voices])
+    case "voices":
+      let list: [[String: Any]] = AVSpeechSynthesisVoice.speechVoices().map { v in
+        [
+          "name": v.identifier,
+          "locale": v.language,
+          "label": "\(v.name) (\(v.language))",
+          "network": false,
+          "quality": v.quality.rawValue
+        ]
+      }
+      result(list)
     case "initialize":
       stop()
-      if let engine = args["engine"] as? String, engine.hasPrefix("{"),
+      if let voiceId = args["voice"] as? String, !voiceId.isEmpty {
+        voice = AVSpeechSynthesisVoice.speechVoices().first {
+          $0.identifier == voiceId || $0.name == voiceId
+        } ?? AVSpeechSynthesisVoice(language: "zh-CN")
+      } else if let engine = args["engine"] as? String, engine.hasPrefix("{"),
          let data = engine.data(using: .utf8),
          let selection = (try? JSONSerialization.jsonObject(with: data)) as? [String: String] {
         voice = AVSpeechSynthesisVoice.speechVoices().first {
@@ -482,7 +498,50 @@ final class SystemTtsBridge: NSObject, FlutterStreamHandler, AVSpeechSynthesizer
       }
       let requestedRate = (args["rate"] as? NSNumber)?.floatValue ?? 1
       rate = min(AVSpeechUtteranceMaximumSpeechRate, max(AVSpeechUtteranceMinimumSpeechRate, requestedRate * 0.5))
+      let requestedPitch = (args["pitch"] as? NSNumber)?.floatValue ?? 1
+      pitch = min(2, max(0.5, requestedPitch))
       result(300)
+    case "setRate":
+      let requestedRate = (args["rate"] as? NSNumber)?.floatValue ?? 1
+      rate = min(AVSpeechUtteranceMaximumSpeechRate, max(AVSpeechUtteranceMinimumSpeechRate, requestedRate * 0.5))
+      result(nil)
+    case "setPitch":
+      let requestedPitch = (args["pitch"] as? NSNumber)?.floatValue ?? 1
+      pitch = min(2, max(0.5, requestedPitch))
+      result(nil)
+    case "setVoice":
+      if let voiceId = args["voice"] as? String, !voiceId.isEmpty {
+        voice = AVSpeechSynthesisVoice.speechVoices().first {
+          $0.identifier == voiceId || $0.name == voiceId
+        } ?? AVSpeechSynthesisVoice(language: "zh-CN")
+      } else {
+        voice = AVSpeechSynthesisVoice(language: "zh-CN")
+      }
+      result(nil)
+    case "preview":
+      let text = (args["text"] as? String)?.isEmpty == false ? (args["text"] as! String) : "这是一段系统朗读试听，当前语速与音调已生效。"
+      let sampleVoice: AVSpeechSynthesisVoice?
+      if let voiceId = args["voice"] as? String, !voiceId.isEmpty {
+        sampleVoice = AVSpeechSynthesisVoice.speechVoices().first {
+          $0.identifier == voiceId || $0.name == voiceId
+        } ?? AVSpeechSynthesisVoice(language: "zh-CN")
+      } else {
+        sampleVoice = voice ?? AVSpeechSynthesisVoice(language: "zh-CN")
+      }
+      guard let resolvedVoice = sampleVoice else {
+        result(FlutterError(code: "preview_failed", message: "系统语音不可用", details: nil))
+        return
+      }
+      stop()
+      let utterance = AVSpeechUtterance(string: text)
+      utterance.voice = resolvedVoice
+      let requestedRate = (args["rate"] as? NSNumber)?.floatValue ?? 1
+      utterance.rate = min(AVSpeechUtteranceMaximumSpeechRate, max(AVSpeechUtteranceMinimumSpeechRate, requestedRate * 0.5))
+      let requestedPitch = (args["pitch"] as? NSNumber)?.floatValue ?? 1
+      utterance.pitchMultiplier = min(2, max(0.5, requestedPitch))
+      utterance.volume = volume
+      synthesizer.speak(utterance)
+      result(nil)
     case "speak":
       guard let text = args["text"] as? String, let id = args["id"] as? String,
             !text.isEmpty, !id.isEmpty, let voice else {
@@ -493,6 +552,7 @@ final class SystemTtsBridge: NSObject, FlutterStreamHandler, AVSpeechSynthesizer
       let utterance = AVSpeechUtterance(string: text)
       utterance.voice = voice
       utterance.rate = rate
+      utterance.pitchMultiplier = pitch
       utterance.volume = volume
       utterances[ObjectIdentifier(utterance)] = id
       synthesizer.speak(utterance)
