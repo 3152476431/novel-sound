@@ -184,5 +184,7 @@ String sanitizeTxtForImport(String text) => text
 String sanitizeTxtForDisplay(String text) =>
     text.replaceAllMapped(_displayControls, (_) => '\u200B');
 
-final _invalidControls = RegExp(r'[\x00-\x08\x0B\x0E-\x1F\x7F-\x9F]');
-final _displayControls = RegExp(r'[\uFEFF\x00-\x08\x0B\x0E-\x1F\x7F-\x9F]');
+final _invalidControls = RegExp(r'[\x00-\x08\x0B\x0E-\x1F\x7F-\x84\x86-\x9F]');
+final _displayControls = RegExp(
+  r'[\uFEFF\x00-\x08\x0B\x0E-\x1F\x7F-\x84\x86-\x9F]',
+);
