@@ -389,34 +389,75 @@ class ChapterCacheStore implements ChapterCache {
     final bytes = utf8.encode(text).length;
     if (bytes > maxBytes) throw StateError('该章节超过缓存容量上限');
     final key = _key(bookId, chapterId);
+    final hadPrevious = box.containsKey(key);
     final previous = await box.get(key);
     final previousValid = _isChapter(previous);
     final previousBytes = previousValid ? _bytes(previous as Map) : 0;
     final keepPinned = pinned || (previous is Map && _isPinned(previous));
+    final previousAccessTime = _accessTimes[key];
     final accessedAt = _touch(key);
-    await box.put(key, {
-      'bookId': bookId,
-      'chapterId': chapterId,
-      'title': title,
-      'text': text,
-      'bytes': bytes,
-      'accessedAt': accessedAt,
-      if (keepPinned) 'pinned': true,
-    });
-    await _updateCatalogueAfterWrite(
-      bookId: bookId,
-      chapterId: chapterId,
-      title: title,
-      bytes: bytes,
-      previousBytes: previousValid ? previousBytes : null,
-      pinned: keepPinned,
-    );
+    try {
+      await box.put(key, {
+        'bookId': bookId,
+        'chapterId': chapterId,
+        'title': title,
+        'text': text,
+        'bytes': bytes,
+        'accessedAt': accessedAt,
+        if (keepPinned) 'pinned': true,
+      });
+    } catch (_) {
+      _restoreAccessTime(key, previousAccessTime);
+      rethrow;
+    }
+    try {
+      await _updateCatalogueAfterWrite(
+        bookId: bookId,
+        chapterId: chapterId,
+        title: title,
+        bytes: bytes,
+        previousBytes: previousValid ? previousBytes : null,
+        pinned: keepPinned,
+      );
+    } catch (error, stackTrace) {
+      try {
+        if (hadPrevious) {
+          await box.put(key, previous);
+        } else {
+          await box.delete(key);
+        }
+      } catch (rollbackError) {
+        _restoreAccessTime(key, previousAccessTime);
+        Error.throwWithStackTrace(
+          StateError('章节目录写入失败: $error；恢复旧章节缓存也失败: $rollbackError'),
+          stackTrace,
+        );
+      }
+      _restoreAccessTime(key, previousAccessTime);
+      Error.throwWithStackTrace(error, stackTrace);
+    }
     // A pinned write does not consume the automatic budget, so it cannot make
     // an unpinned chapter overflow. Skipping trim here avoids scanning a
     // whole-book cache once per downloaded chapter.
-    if (!keepPinned) await _trim(box, keepBook: bookId);
+    if (!keepPinned) {
+      try {
+        await _trim(box, keepBook: bookId);
+      } catch (_) {
+        // The chapter and its catalogue entry are already committed. A cache
+        // maintenance failure must not make the caller report this write as a
+        // failed refresh after replacing the readable body.
+      }
+    }
     changes.value++;
   });
+
+  void _restoreAccessTime(String key, int? previous) {
+    if (previous == null) {
+      _accessTimes.remove(key);
+    } else {
+      _accessTimes[key] = previous;
+    }
+  }
 
   @override
   Future<void> saveBook(CachedBook book) => _serializeCatalog((box) async {

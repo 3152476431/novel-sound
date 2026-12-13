@@ -231,6 +231,8 @@ class _RecentBookReaderState extends State<_RecentBookReader>
       readerStore: widget.readerStore,
       shelfItem: widget.item,
       localOnly: isShuqi || separated,
+      canRefreshChapter:
+          isShuqi || !separated || (plugin != null && plugin.supportsContent),
       chapterLoader: isShuqi
           ? (chapter) => loadShuqiChapter(widget.item.id, chapter)
           : separated
@@ -330,6 +332,7 @@ Future<bool> openCachedBook(
         readerStore: historyStore,
         shelfItem: sourceItem,
         localOnly: shuqiId != null || separated,
+        canRefreshChapter: false,
         // This is an offline entry. A missing chapter must never fall through
         // to the default Fanqie loader or silently become a network request.
         chapterLoader: shuqiId != null

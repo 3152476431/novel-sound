@@ -39,6 +39,44 @@ void main() {
     },
   );
 
+  test('refreshing a pinned chapter keeps its persisted pin state', () async {
+    final store = ChapterCacheStore(maxEntries: 1);
+    await _write(store, 'a', '1', '下载时的正文', pinned: true);
+    await _write(store, 'a', '1', '刷新后的正文');
+
+    final box = await Hive.openBox<dynamic>('chapter_cache_v1');
+    final record = box.get('chapter:["a","1"]') as Map;
+    expect(record['text'], '刷新后的正文');
+    expect(record['pinned'], isTrue);
+
+    await _write(store, 'b', '2', '普通自动缓存');
+    await _write(store, 'b', '3', '更新的自动缓存');
+    expect(await store.cachedChapterIds('a'), {'1'});
+    expect(await store.cachedChapterIds('b'), {'3'});
+  });
+
+  test(
+    'catalogue write failure restores the previous chapter body and pin',
+    () async {
+      final initial = ChapterCacheStore();
+      await _write(initial, 'a', '1', '旧的缓存正文', pinned: true);
+      await Hive.close();
+
+      final store = ChapterCacheStore(hive: _FailingCatalogueHive());
+      await expectLater(
+        _write(store, 'a', '1', '刷新后的缓存正文'),
+        throwsA(isA<StateError>()),
+      );
+
+      expect(await store.read(bookId: 'a', chapterId: '1'), '旧的缓存正文');
+      expect(await store.cachedChapterIds('a'), {'1'});
+      expect((await store.stats(bookId: 'a')).byteCount, 18);
+      final body =
+          Hive.box<dynamic>('chapter_cache_v1').get('chapter:["a","1"]') as Map;
+      expect(body['pinned'], isTrue);
+    },
+  );
+
   test(
     'legacy chapter box catalogue migrates without opening the body box',
     () async {
@@ -375,6 +413,70 @@ class _ReadOnlyBox extends Fake implements Box<dynamic> {
   @override
   Future<void> put(dynamic key, dynamic value) async =>
       throw StateError('Disk is read-only');
+}
+
+class _FailingCatalogueHive extends Fake implements HiveInterface {
+  bool _failCatalogueWrite = true;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) {
+    if (invocation.memberName == #openBox) {
+      final name = invocation.positionalArguments.first as String;
+      final opened = Hive.openBox<dynamic>(name);
+      if (name != 'chapter_cache_catalog_v1') return opened;
+      return opened.then<Box<dynamic>>(
+        (box) => _FailingCatalogueBox(
+          box,
+          shouldFailPut: (key) {
+            if (!_failCatalogueWrite || key != 'book:a') return false;
+            _failCatalogueWrite = false;
+            return true;
+          },
+        ),
+      );
+    }
+    if (invocation.memberName == #boxExists) {
+      return Hive.boxExists(invocation.positionalArguments.first as String);
+    }
+    if (invocation.memberName == #box) {
+      return Hive.box<dynamic>(invocation.positionalArguments.first as String);
+    }
+    if (invocation.memberName == #isBoxOpen) {
+      return Hive.isBoxOpen(invocation.positionalArguments.first as String);
+    }
+    return super.noSuchMethod(invocation);
+  }
+}
+
+class _FailingCatalogueBox extends Fake implements Box<dynamic> {
+  final Box<dynamic> _delegate;
+  final bool Function(dynamic key) _shouldFailPut;
+
+  _FailingCatalogueBox(this._delegate, {required this._shouldFailPut});
+
+  @override
+  bool get isOpen => _delegate.isOpen;
+
+  @override
+  bool get isNotEmpty => _delegate.isNotEmpty;
+
+  @override
+  Iterable<dynamic> get keys => _delegate.keys;
+
+  @override
+  dynamic get(dynamic key, {dynamic defaultValue}) =>
+      _delegate.get(key, defaultValue: defaultValue);
+
+  @override
+  bool containsKey(dynamic key) => _delegate.containsKey(key);
+
+  @override
+  Future<void> put(dynamic key, dynamic value) {
+    if (_shouldFailPut(key)) {
+      throw StateError('Injected catalogue write failure');
+    }
+    return _delegate.put(key, value);
+  }
 }
 
 CachedBook _book(String id) => CachedBook(

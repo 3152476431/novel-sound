@@ -203,6 +203,12 @@ class ReaderPage extends StatefulWidget {
   /// loader and source-scoped encrypted automatic cache.
   final bool localOnly;
   final ChapterTextLoader? chapterLoader;
+
+  /// Whether the current source loader can explicitly refetch online content.
+  /// Defaults to the built-in online reader policy. Other online sources opt
+  /// in independently from [localOnly], which controls Fanqie-only actions.
+  /// Offline entry points must pass false even if they reuse an online ID.
+  final bool? canRefreshChapter;
   final ReaderStore? readerStore;
   final ReaderBookmarkStore? bookmarkStore;
   final ChapterCache? chapterCache;
@@ -238,6 +244,7 @@ class ReaderPage extends StatefulWidget {
     required this.startIndex,
     this.localOnly = false,
     this.chapterLoader,
+    this.canRefreshChapter,
     this.readerStore,
     this.bookmarkStore,
     this.chapterCache,

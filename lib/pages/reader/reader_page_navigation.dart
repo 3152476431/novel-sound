@@ -307,6 +307,8 @@ extension _ReaderPageNavigation on _ReaderPageState {
                   !_loading && _progressReady && _chapterLayout != null,
               canSearch: _chapters.isNotEmpty,
               canDetails: _canOpenReaderDetails,
+              canRefreshChapter: _canRefreshCurrentOnlineChapter,
+              refreshingChapter: _refreshingCurrentChapter,
             ),
           ),
         ),
@@ -324,6 +326,8 @@ extension _ReaderPageNavigation on _ReaderPageState {
         await _addCurrentBookmark();
       case 'search':
         await _showFullSearch();
+      case 'refresh-chapter':
+        await _refreshCurrentOnlineChapter();
     }
   }
 

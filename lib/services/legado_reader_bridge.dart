@@ -134,6 +134,7 @@ class LegadoReaderBridge {
           chapters: readerChapters,
           startIndex: safeIndex,
           localOnly: true,
+          canRefreshChapter: true,
           shelfItem: shelfItem,
           chapterLoader: (Chapter ch) async {
             final target = byId[ch.itemId];
