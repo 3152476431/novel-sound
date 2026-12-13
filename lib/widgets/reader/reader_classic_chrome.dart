@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_lucide/flutter_lucide.dart';
 
 import '../../services/reader_preferences.dart';
+import '../../services/renderer_capabilities.dart';
 import '../../services/reader_menu_settings.dart';
 import '../theme_backdrop.dart';
 import 'reader_listen_capsule.dart';
@@ -335,10 +336,12 @@ class _ReaderClassicControlsState extends State<ReaderClassicControls> {
                 borderRadius: const BorderRadius.vertical(
                   top: Radius.circular(16),
                 ),
-                child: BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-                  child: panelBody,
-                ),
+                child: usesSoftwareGpuRendering
+                    ? panelBody
+                    : BackdropFilter(
+                        filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+                        child: panelBody,
+                      ),
               );
             }(),
           ),

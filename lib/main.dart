@@ -47,6 +47,8 @@ import 'services/shell_visibility.dart';
 import 'services/app_theme.dart';
 import 'services/app_theme_style.dart';
 import 'services/appearance_prewarm.dart';
+import 'services/renderer_capabilities.dart';
+import 'widgets/wenku/src/performance_preferences.dart';
 import 'services/app_style_tokens.dart';
 import 'services/api_client.dart';
 import 'services/ai_reading/ai_controller.dart';
@@ -315,6 +317,7 @@ Future<void> _loadLocalData() async {
     // 样式 store 是可选外观偏好,内部吞错,读失败只回落默认外观(#421)。
     spFuture,
     optional(() async => TabletPreferences.instance.load(await spFuture)),
+    optional(probeRendererCapabilities),
     themeStyleFuture,
   ]);
   unawaited(optional(AudioPreferences.instance.load));
@@ -488,11 +491,14 @@ class _FqAppState extends State<FqApp> {
                   listenable: Listenable.merge([
                     _styleStore,
                     themeTransitionEnabledNotifier,
+                    softwareGpuRenderingNotifier,
                   ]),
                   builder: (context, _) {
+                    final softwareGpu = usesSoftwareGpuRendering;
                     // E-ink also suppresses the transition when leaving it.
                     final suppressThemeTween =
                         eink ||
+                        softwareGpu ||
                         _lastMaterialEink ||
                         themeTransitionEnabledNotifier.value;
                     _lastMaterialEink = eink;
@@ -518,9 +524,11 @@ class _FqAppState extends State<FqApp> {
                         // entry read the same discrete style. It is installed in
                         // the builder (not in a page) on purpose; see
                         // [AppUiScope].
-                        return LiquidThemeReveal(
+                        Widget app = LiquidThemeReveal(
                           brightness: Theme.of(context).brightness,
-                          enabled: themeTransitionEnabledNotifier.value,
+                          enabled:
+                              themeTransitionEnabledNotifier.value &&
+                              !softwareGpu,
                           eink: eink,
                           child: AppUiScope(
                             store: _styleStore,
@@ -553,6 +561,21 @@ class _FqAppState extends State<FqApp> {
                             ),
                           ),
                         );
+                        if (softwareGpu) {
+                          app = MediaQuery(
+                            data: MediaQuery.of(
+                              context,
+                            ).copyWith(disableAnimations: true),
+                            child: PerformanceScope(
+                              preferences: const PerformancePreferences(
+                                enabled: true,
+                              ),
+                              explicitReduceMotion: true,
+                              child: app,
+                            ),
+                          );
+                        }
+                        return app;
                       },
                       title: '什锦铺',
                       debugShowCheckedModeBanner: false,
@@ -1435,7 +1458,8 @@ class _RootShellState extends State<RootShell> with TickerProviderStateMixin {
                   hide: _dockAutoHide,
                   // 墨水屏已通过 disabledProbe 完全禁用收起；此处只保证进入 eink 时
                   // reveal 回正的过渡零帧落位，不跑 500ms 残影。
-                  reduceMotion: einkModeNotifier.value,
+                  reduceMotion:
+                      einkModeNotifier.value || usesSoftwareGpuRendering,
                   child: ShellDock(
                     selectedIndex: _index,
                     onSelected: _selectTab,

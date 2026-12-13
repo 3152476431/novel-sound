@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../services/app_theme.dart';
 import '../services/app_style_tokens.dart';
 import '../services/frame_stats.dart';
+import '../services/renderer_capabilities.dart';
 import '../services/theme_package.dart';
 import 'classic_shell_dock.dart';
 import 'minimal_shell_dock.dart';
@@ -104,7 +105,9 @@ class ShellDock extends StatelessWidget {
     }
     Widget dock = WenkuScope(
       entrance: false,
-      performance: staticMaterial
+      performance: usesSoftwareGpuRendering
+          ? const PerformancePreferences(enabled: true)
+          : staticMaterial
           ? _lightweight
           : const PerformancePreferences(),
       child: Builder(builder: _buildDock),
@@ -194,7 +197,7 @@ class ShellDock extends StatelessWidget {
               child: GlassDock(
                 key: const ValueKey('liquid-dock'),
                 selectedIndex: _displayIndex,
-                reduceMotion: eink,
+                reduceMotion: eink || usesSoftwareGpuRendering,
                 onSelected: _selectDisplayIndex,
                 onReselected: _selectDisplayIndex,
                 items: [
@@ -210,6 +213,7 @@ class ShellDock extends StatelessWidget {
   }
 }
 
-/// OLED 纯黑只在深色外观下生效；壳层据此决定是否改用静态底板。
+/// OLED 纯黑只在深色外观下生效；无硬件 GPU（软件 GLES）也改用静态底板，
+/// 避免把液态玻璃着色器与实时模糊交给 CPU 光栅化。
 bool shellDockStaticMaterial({required bool overVideo}) =>
-    overVideo || oledActive();
+    overVideo || oledActive() || usesSoftwareGpuRendering;
