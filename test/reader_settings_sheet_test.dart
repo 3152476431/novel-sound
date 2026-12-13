@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
@@ -8,18 +9,34 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:fqapp/models/media_item.dart';
 import 'package:fqapp/pages/reader_page.dart';
 import 'package:fqapp/services/app_theme_style.dart';
+import 'package:fqapp/services/app_theme.dart';
 import 'package:fqapp/services/reader_device.dart';
+import 'package:fqapp/services/reader_config_values.dart';
 import 'package:fqapp/services/reader_preferences.dart';
+import 'package:fqapp/services/theme_package.dart';
 import 'package:fqapp/widgets/app_ui/app_ui_scope.dart';
 import 'package:fqapp/widgets/reader/reader_appearance_sheet.dart';
 import 'package:fqapp/widgets/reader/reader_controls.dart';
+import 'package:fqapp/widgets/reader/reader_custom_background.dart';
+import 'package:fqapp/widgets/reader/reader_page_ripple.dart';
 import 'package:fqapp/widgets/reader/settings/reader_settings_widgets.dart';
+import 'package:fqapp/widgets/reader/settings/reader_turn_preview.dart';
+import 'package:fqapp/widgets/wenku/src/performance_preferences.dart';
 
 import 'support/fakes.dart';
 import 'support/reader_settings_nav.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  setUpAll(() async {
+    // The theme-package preview can start a cached shader load before a later
+    // runAsync preload. Start asset I/O outside disposable widget-test fake
+    // zones so that later tests never inherit an unfinished cached Future.
+    for (final style in ReaderPageTurnStyle.shaderStyles) {
+      await ReaderPageRipple.preload(style);
+    }
+  });
 
   setUp(() {
     SharedPreferences.setMockInitialValues({});
@@ -173,6 +190,29 @@ void main() {
       expect(changes.last.pageTurnStyle, ReaderPageTurnStyle.cover);
     });
 
+    for (final style in ReaderPageTurnStyle.shaderStyles) {
+      testWidgets('${style.name} chip selects its own persisted style', (
+        tester,
+      ) async {
+        final changes = await _openSheet(
+          tester,
+          initial: const ReaderPreferences(
+            pageMode: ReaderPageMode.scroll,
+            instantSwipeTurn: true,
+          ),
+        );
+        await openReaderSettingsCategory(tester, 'turn');
+        final chip = find.byKey(ValueKey('reader-turn-${style.name}'));
+        await tester.ensureVisible(chip);
+        await tester.tap(chip);
+        await tester.pumpAndSettle();
+        await tester.pump(const Duration(milliseconds: 150));
+        expect(changes.last.pageMode, ReaderPageMode.paged);
+        expect(changes.last.pageTurnStyle, style);
+        expect(changes.last.instantSwipeTurn, isFalse);
+      });
+    }
+
     testWidgets('无动画 chip is the only one selected with no-animation paging', (
       tester,
     ) async {
@@ -247,6 +287,431 @@ void main() {
         );
       }
     });
+  });
+
+  group('手动翻页预览', () {
+    testWidgets(
+      'bundled texture preview resolves asset and ignores saved image veil',
+      (tester) async {
+        await _mountTurnPreview(
+          tester,
+          value: const ReaderPreferences(
+            pageTurnStyle: ReaderPageTurnStyle.none,
+            useCustomImage: false,
+            customImageOverlayOpacity: .8,
+            style: ReaderConfigValues({
+              'bgType': 1,
+              'bgStr': '暖色渐变.png',
+              'bgAlpha': 35,
+            }),
+          ),
+        );
+        await tester.tap(
+          find.byKey(const ValueKey('reader-turn-preview-open')),
+        );
+        await tester.pumpAndSettle();
+        final background = tester.widget<ReaderCustomBackground>(
+          find.byType(ReaderCustomBackground),
+        );
+        expect(background.isAsset, isTrue);
+        expect(background.path, 'assets/reader/backgrounds/暖色渐变.webp');
+        expect(background.overlayOpacity, 0);
+        final opacity = tester.widget<Opacity>(
+          find
+              .ancestor(
+                of: find.byType(ReaderCustomBackground),
+                matching: find.byType(Opacity),
+              )
+              .first,
+        );
+        expect(opacity.opacity, .35);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    for (final preset in [ReaderThemePreset.light, ReaderThemePreset.eink]) {
+      testWidgets(
+        'theme package overrides ${preset.name} sample and local image',
+        (tester) async {
+          const colors = ThemeColors(
+            accent: Color(0xff365f99),
+            background: Color(0xffedf2f8),
+            card: Color(0xfffafdff),
+            text: Color(0xff20324b),
+            muted: Color(0xff526782),
+          );
+          final oldEink = einkModeNotifier.value;
+          addTearDown(() => einkModeNotifier.value = oldEink);
+          einkModeNotifier.value = false;
+          await _mountTurnPreview(
+            tester,
+            value: ReaderPreferences(
+              themePreset: preset,
+              pageTurnStyle: ReaderPageTurnStyle.ink,
+              customImagePath: '/private/reader-local-only.png',
+              useCustomImage: true,
+            ),
+            colors: colors,
+          );
+          await tester.tap(
+            find.byKey(const ValueKey('reader-turn-preview-open')),
+          );
+          await tester.pump();
+          if (preset == ReaderThemePreset.light) {
+            final ripple = tester.widget<ReaderPageRipple>(
+              find.byType(ReaderPageRipple),
+            );
+            expect(ripple.backgroundColor, colors.background);
+          } else {
+            expect(find.byType(ReaderPageRipple), findsNothing);
+            expect(find.text('当前已关闭翻页动效'), findsOneWidget);
+          }
+          final paper = find.byKey(const ValueKey('reader-turn-preview-paper'));
+          expect(
+            find.descendant(
+              of: paper,
+              matching: find.byType(ReaderCustomBackground),
+            ),
+            findsNothing,
+          );
+          expect(
+            find.descendant(
+              of: paper,
+              matching: find.byWidgetPredicate(
+                (widget) =>
+                    widget is ColoredBox && widget.color == colors.background,
+              ),
+            ),
+            findsWidgets,
+          );
+          expect(
+            find.descendant(
+              of: paper,
+              matching: find.byWidgetPredicate(
+                (widget) =>
+                    widget is DefaultTextStyle &&
+                    widget.style.color == colors.text,
+              ),
+            ),
+            findsWidgets,
+          );
+          einkModeNotifier.value = true;
+          await tester.pump();
+          expect(find.byType(ReaderPageRipple), findsNothing);
+          expect(
+            find.descendant(
+              of: paper,
+              matching: find.byWidgetPredicate(
+                (widget) =>
+                    widget is ColoredBox && widget.color == Colors.white,
+              ),
+            ),
+            findsOneWidget,
+          );
+          expect(
+            find.descendant(
+              of: paper,
+              matching: find.byWidgetPredicate(
+                (widget) =>
+                    widget is DefaultTextStyle &&
+                    widget.style.color == Colors.black,
+              ),
+            ),
+            findsOneWidget,
+          );
+          expect(
+            find.descendant(
+              of: paper,
+              matching: find.byType(ReaderCustomBackground),
+            ),
+            findsNothing,
+          );
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 20)),
+          );
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+
+    testWidgets(
+      'manual replay uses production renderer and writes no preferences',
+      (tester) async {
+        await tester.runAsync(
+          () => ReaderPageRipple.preload(ReaderPageTurnStyle.ink),
+        );
+        final changes = await _openSheet(
+          tester,
+          initial: const ReaderPreferences(
+            pageTurnStyle: ReaderPageTurnStyle.ink,
+          ),
+        );
+        await openReaderSettingsCategory(tester, 'turn');
+        expect(find.text('细碎墨边随翻页方向消散，文字从纸面逐渐显现。'), findsOneWidget);
+        expect(find.byType(ReaderPageRipple), findsNothing);
+
+        final open = find.byKey(const ValueKey('reader-turn-preview-open'));
+        await tester.ensureVisible(open);
+        await tester.tap(open);
+        await tester.pump();
+        final first = tester.state(find.byType(ReaderPageRipple));
+        expect(
+          tester.widget<ReaderPageRipple>(find.byType(ReaderPageRipple)).style,
+          ReaderPageTurnStyle.ink,
+        );
+        expect(changes, isEmpty);
+
+        await _finishTurnPreview(tester);
+        expect(first.mounted, isFalse);
+        expect(find.text('第二页 · 风从纸页间来'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('reader-turn-preview-paper')),
+          findsOneWidget,
+        );
+        expect(tester.hasRunningAnimations, isFalse);
+        final replay = find.byKey(const ValueKey('reader-turn-preview-replay'));
+        await tester.ensureVisible(replay);
+        await tester.tap(replay);
+        await tester.pump();
+        expect(
+          identical(tester.state(find.byType(ReaderPageRipple)), first),
+          isFalse,
+        );
+        await _finishTurnPreview(tester);
+        expect(changes, isEmpty);
+        final saved = await SharedPreferences.getInstance();
+        expect(
+          saved.getKeys().where((key) => key.startsWith('reader_')),
+          isEmpty,
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets('completion releases captured images before replay', (
+      tester,
+    ) async {
+      await tester.runAsync(
+        () => ReaderPageRipple.preload(ReaderPageTurnStyle.softWipe),
+      );
+      final images = <ui.Image>{};
+      final disposed = <ui.Image>{};
+      final previousCreate = ui.Image.onCreate;
+      final previousDispose = ui.Image.onDispose;
+      ui.Image.onCreate = (image) {
+        images.add(image);
+        previousCreate?.call(image);
+      };
+      ui.Image.onDispose = (image) {
+        disposed.add(image);
+        previousDispose?.call(image);
+      };
+      addTearDown(() {
+        ui.Image.onCreate = previousCreate;
+        ui.Image.onDispose = previousDispose;
+      });
+      await _mountTurnPreview(
+        tester,
+        value: const ReaderPreferences(
+          pageTurnStyle: ReaderPageTurnStyle.softWipe,
+        ),
+      );
+      await tester.tap(find.byKey(const ValueKey('reader-turn-preview-open')));
+      await tester.pump();
+      await _finishTurnPreview(tester);
+      expect(images.length, greaterThanOrEqualTo(2));
+      expect(disposed, containsAll(images));
+      expect(tester.hasRunningAnimations, isFalse);
+      expect(tester.takeException(), isNull);
+    });
+
+    for (final reason in [
+      'close preview',
+      'style change',
+      'close sheet',
+      'inactive',
+    ]) {
+      testWidgets('$reason releases an in-flight preview', (tester) async {
+        await tester.runAsync(
+          () => ReaderPageRipple.preload(ReaderPageTurnStyle.cloud),
+        );
+        await _openSheet(
+          tester,
+          initial: const ReaderPreferences(
+            pageTurnStyle: ReaderPageTurnStyle.cloud,
+          ),
+        );
+        await openReaderSettingsCategory(tester, 'turn');
+        final open = find.byKey(const ValueKey('reader-turn-preview-open'));
+        await tester.ensureVisible(open);
+        await tester.tap(open);
+        await tester.pump();
+        final renderer = tester.state(find.byType(ReaderPageRipple));
+        switch (reason) {
+          case 'close preview':
+            final close = find.byKey(
+              const ValueKey('reader-turn-preview-close'),
+            );
+            await tester.ensureVisible(close);
+            await tester.tap(close);
+          case 'style change':
+            final chip = find.byKey(const ValueKey('reader-turn-ink'));
+            await tester.ensureVisible(chip);
+            await tester.tap(chip);
+          case 'close sheet':
+            await closeReaderSettingsSheet(tester);
+          case 'inactive':
+            tester.binding.handleAppLifecycleStateChanged(
+              AppLifecycleState.inactive,
+            );
+        }
+        await tester.pump();
+        expect(renderer.mounted, isFalse);
+        expect(find.byType(ReaderPageRipple), findsNothing);
+        expect(
+          find.byKey(const ValueKey('reader-turn-preview-paper')),
+          findsNothing,
+        );
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await tester.pump(const Duration(seconds: 6));
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump();
+        expect(find.byType(ReaderPageRipple), findsNothing);
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    for (final mode in [
+      'none',
+      'instant swipe',
+      'saved e-ink',
+      'global e-ink',
+      'system reduced motion',
+      'accessibility',
+      'lightweight',
+      'explicit reduced motion',
+    ]) {
+      testWidgets(
+        '$mode shows static sample without shader or preference rewrite',
+        (tester) async {
+          const saved = ReaderPreferences(
+            pageTurnStyle: ReaderPageTurnStyle.cloud,
+          );
+          final value = switch (mode) {
+            'none' => saved.copyWith(pageTurnStyle: ReaderPageTurnStyle.none),
+            'instant swipe' => saved.copyWith(instantSwipeTurn: true),
+            'saved e-ink' => saved.copyWith(
+              themePreset: ReaderThemePreset.eink,
+            ),
+            _ => saved,
+          };
+          final oldEink = einkModeNotifier.value;
+          addTearDown(() => einkModeNotifier.value = oldEink);
+          einkModeNotifier.value = mode == 'global e-ink';
+          await _mountTurnPreview(
+            tester,
+            value: value,
+            disableAnimations: mode == 'system reduced motion',
+            accessibleNavigation: mode == 'accessibility',
+            lightweight: mode == 'lightweight',
+            explicitReduceMotion: mode == 'explicit reduced motion',
+          );
+          expect(find.text('当前已关闭翻页动效'), findsOneWidget);
+          await tester.tap(
+            find.byKey(const ValueKey('reader-turn-preview-open')),
+          );
+          await tester.pump();
+          expect(find.byType(ReaderPageRipple), findsNothing);
+          expect(find.text('第一页 · 风从纸页间来'), findsOneWidget);
+          expect(tester.hasRunningAnimations, isFalse);
+          expect(
+            value.pageTurnStyle,
+            mode == 'none'
+                ? ReaderPageTurnStyle.none
+                : ReaderPageTurnStyle.cloud,
+          );
+          expect((await SharedPreferences.getInstance()).getKeys(), isEmpty);
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+
+    testWidgets(
+      'live global e-ink cancels playback and restores saved effect manually',
+      (tester) async {
+        await tester.runAsync(
+          () => ReaderPageRipple.preload(ReaderPageTurnStyle.ink),
+        );
+        final oldEink = einkModeNotifier.value;
+        addTearDown(() => einkModeNotifier.value = oldEink);
+        einkModeNotifier.value = false;
+        await _mountTurnPreview(
+          tester,
+          value: const ReaderPreferences(
+            pageTurnStyle: ReaderPageTurnStyle.ink,
+          ),
+        );
+        await tester.tap(
+          find.byKey(const ValueKey('reader-turn-preview-open')),
+        );
+        await tester.pump();
+        final renderer = tester.state(find.byType(ReaderPageRipple));
+        einkModeNotifier.value = true;
+        await tester.pump();
+        expect(renderer.mounted, isFalse);
+        expect(find.text('当前已关闭翻页动效'), findsOneWidget);
+        einkModeNotifier.value = false;
+        await tester.pump();
+        expect(find.text('当前已关闭翻页动效'), findsNothing);
+        expect(find.byType(ReaderPageRipple), findsNothing);
+        await tester.tap(
+          find.byKey(const ValueKey('reader-turn-preview-replay')),
+        );
+        await tester.pump();
+        expect(
+          tester.widget<ReaderPageRipple>(find.byType(ReaderPageRipple)).style,
+          ReaderPageTurnStyle.ink,
+        );
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'narrow large text keeps expanded sample and controls scrollable',
+      (tester) async {
+        await _openSheet(
+          tester,
+          initial: const ReaderPreferences(
+            pageTurnStyle: ReaderPageTurnStyle.cloud,
+          ),
+          size: const Size(280, 600),
+          scale: 2,
+          einkOverride: true,
+        );
+        await openReaderSettingsCategory(tester, 'turn');
+        final open = find.byKey(const ValueKey('reader-turn-preview-open'));
+        await tester.ensureVisible(open);
+        await tester.tap(open);
+        await tester.pumpAndSettle();
+        final close = find.byKey(const ValueKey('reader-turn-preview-close'));
+        await tester.ensureVisible(close);
+        await tester.pumpAndSettle();
+        expect(close.hitTestable(), findsOneWidget);
+        final paper = find.byKey(const ValueKey('reader-turn-preview-paper'));
+        expect(tester.getSize(paper).width, lessThanOrEqualTo(280));
+        expect(tester.getSize(paper).height, lessThanOrEqualTo(240));
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 
   group('间距 presets', () {
@@ -453,7 +918,15 @@ void main() {
 
         // 翻页风格在「翻页」分类，间距在「段落」分类。
         await openReaderSettingsCategory(tester, 'turn');
-        for (final label in const ['仿真', '覆盖', '平移', '滚动']) {
+        for (final label in const [
+          '仿真',
+          '覆盖',
+          '平移',
+          '滚动',
+          '水墨消散',
+          '柔边扫过',
+          '云雾消散',
+        ]) {
           final finder = find.text(label);
           await tester.ensureVisible(finder);
           await tester.pumpAndSettle();
@@ -631,6 +1104,54 @@ Future<List<ReaderPreferences>> _openSheet(
   await tester.tap(find.text('open'));
   await tester.pumpAndSettle();
   return changes;
+}
+
+Future<void> _mountTurnPreview(
+  WidgetTester tester, {
+  required ReaderPreferences value,
+  bool disableAnimations = false,
+  bool accessibleNavigation = false,
+  bool lightweight = false,
+  bool explicitReduceMotion = false,
+  ThemeColors? colors,
+}) async {
+  _sizeView(tester, const Size(390, 844));
+  await tester.pumpWidget(
+    MaterialApp(
+      theme: ThemeData(extensions: [?colors]),
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(
+          disableAnimations: disableAnimations,
+          accessibleNavigation: accessibleNavigation,
+        ),
+        child: PerformanceScope(
+          preferences: PerformancePreferences(enabled: lightweight),
+          explicitReduceMotion: explicitReduceMotion,
+          child: child!,
+        ),
+      ),
+      home: Scaffold(
+        body: SingleChildScrollView(
+          child: ReaderSettingsTheme(
+            preset: value.themePreset,
+            child: ReaderTurnPreview(value: value),
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+Future<void> _finishTurnPreview(WidgetTester tester) async {
+  for (var frame = 0; frame < 120; frame++) {
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 10)),
+    );
+    await tester.pump(const Duration(milliseconds: 50));
+    if (find.byType(ReaderPageRipple).evaluate().isEmpty) return;
+  }
+  fail('manual preview did not finish its bounded playback');
 }
 
 class _Device extends ReaderDevice {
