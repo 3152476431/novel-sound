@@ -1,4 +1,5 @@
 import '../services/tablet_preferences.dart';
+
 import 'dart:async';
 
 import 'package:cupertino_ui/cupertino_ui.dart';
@@ -47,6 +48,7 @@ import 'library_backup_page.dart';
 import 'multi_device_sync_page.dart';
 import 'settings_category_page.dart';
 import 'system_tts_settings_page.dart';
+import 'legado_http_tts_page.dart';
 import 'text_replacement_page.dart';
 import 'txt_toc_rules_page.dart';
 import 'theme_page.dart';
@@ -213,6 +215,15 @@ class _SettingsPageState extends State<SettingsPage> {
                 ),
               ),
             ),
+          SettingsItem(
+            icon: CupertinoIcons.globe,
+            title: 'Legado HTTP 朗读',
+            subtitle: '导入与配置 Legado JSON 在线朗读规则',
+            onTap: (context, _) => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const LegadoHttpTtsPage()),
+            ),
+          ),
         ],
       ),
       if (!isLinuxDesktop && DramaFeaturePreferences.visible)

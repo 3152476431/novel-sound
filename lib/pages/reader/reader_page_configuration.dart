@@ -472,6 +472,7 @@ extension _ReaderPageConfiguration on _ReaderPageState {
       if (handled || !mounted) return;
       final session = ListeningSession.instance;
       if (!_defaultListenEngineIsSystem &&
+          !_defaultListenEngineIsHttp &&
           session.matchesBook(widget.bookId) &&
           session.matchesChapter(_chapter.itemId)) {
         await _openUpstreamListening(

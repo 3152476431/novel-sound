@@ -1,7 +1,10 @@
 part of '../reader_page.dart';
 
 extension _ReaderPageMenuPlayers on _ReaderPageState {
-  bool get _supportsReaderListening => !widget.localOnly || supportsSystemTts;
+  bool get _supportsReaderListening =>
+      !widget.localOnly ||
+      supportsSystemTts ||
+      AudioPreferences.instance.listenEngine.value == ListenEngine.http;
 
   Widget _buildReaderMenuPlayers(
     ReaderThemePreset preset, {
