@@ -295,10 +295,18 @@ void main() {
       expect(find.text('默认官方书源插件已损坏'), findsOneWidget);
       expect(find.text('修复并恢复默认官方插件'), findsOneWidget);
 
-      await tester.runAsync(() async {
-        await tester.tap(find.text('修复并恢复默认官方插件'));
-        await Future<void>.delayed(const Duration(milliseconds: 50));
-      });
+      await tester.tap(find.text('修复并恢复默认官方插件'));
+      await tester.pump();
+      for (
+        var i = 0;
+        i < 40 && mgr.defaultOfficialPluginStatus != DefaultPluginStatus.ready;
+        i++
+      ) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump();
+      }
       await tester.pumpAndSettle();
       expect(mgr.defaultOfficialPluginStatus, DefaultPluginStatus.ready);
       expect(
