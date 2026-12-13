@@ -97,6 +97,7 @@ import 'services/swipe_guide_store.dart';
 import 'services/third_party_licenses.dart';
 import 'widgets/lazy_indexed_stack.dart';
 import 'widgets/app_ui/app_ui_scope.dart';
+import 'widgets/app_lock_gate.dart';
 import 'widgets/dock_auto_hide.dart';
 import 'widgets/root_back_coordinator.dart';
 import 'widgets/shell_dock.dart';
@@ -575,7 +576,7 @@ class _FqAppState extends State<FqApp> {
                             ),
                           );
                         }
-                        return app;
+                        return AppLockGate(child: app);
                       },
                       title: '什锦铺',
                       debugShowCheckedModeBanner: false,
