@@ -4,9 +4,12 @@ import 'package:material_ui/material_ui.dart';
 import '../../pages/about_page.dart';
 import '../../pages/cached_library_page.dart';
 import '../../pages/library_backup_page.dart';
+import '../../pages/rss_subscriptions_page.dart';
 import '../../pages/settings_page.dart';
 import '../../services/app_style_tokens.dart';
 import '../wenku/wenku_ui.dart';
+
+import 'package:flutter_lucide/flutter_lucide.dart';
 
 /// “我的”页的入口卡片，顺序沿用 Wenku8 Flutter 的设置／数据分层。
 class MineEntries extends StatelessWidget {
@@ -18,6 +21,14 @@ class MineEntries extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        FeatureEntry(
+          key: const ValueKey('mine-rss-subscriptions'),
+          title: 'RSS 订阅',
+          subtitle: '添加 RSS 或 Atom 源并阅读文章',
+          icon: LucideIcons.rss,
+          onTap: () => _push(context, const RssSubscriptionsPage()),
+        ),
+        SizedBox(height: style.entryGap),
         FeatureEntry(
           key: const ValueKey('mine-settings'),
           title: '设置',

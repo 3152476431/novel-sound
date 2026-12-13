@@ -6,6 +6,7 @@ import '../../pages/about_page.dart';
 import '../../pages/cached_library_page.dart';
 import '../../pages/library_backup_page.dart';
 import '../../pages/reading_statistics_page.dart';
+import '../../pages/rss_subscriptions_page.dart';
 import '../../pages/settings_page.dart';
 import '../home/home_design.dart';
 import '../theme_backdrop.dart';
@@ -110,6 +111,11 @@ class MinimalMinePage extends StatelessWidget {
             final toolsCard = SettingsGroupCard(
               indent: 48,
               children: [
+                _MinimalMineRow(
+                  icon: LucideIcons.rss,
+                  title: 'RSS 订阅',
+                  onTap: () => _push(context, const RssSubscriptionsPage()),
+                ),
                 _MinimalMineRow(
                   icon: LucideIcons.chart_bar,
                   title: '阅读统计',

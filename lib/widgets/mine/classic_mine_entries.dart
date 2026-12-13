@@ -6,6 +6,7 @@ import 'package:flutter_lucide/flutter_lucide.dart';
 import '../../pages/about_page.dart';
 import '../../pages/cached_library_page.dart';
 import '../../pages/library_backup_page.dart';
+import '../../pages/rss_subscriptions_page.dart';
 import '../home/home_design.dart';
 import '../home/home_shelf.dart';
 
@@ -45,6 +46,14 @@ class ClassicMinePrimaryTools extends StatelessWidget {
                 icon: LucideIcons.archive_restore,
                 label: '备份与导入',
                 onTap: () => _push(context, const LibraryBackupPage()),
+              ),
+            ),
+            Container(width: 0.8, height: 24, color: palette.line),
+            Expanded(
+              child: _PrimaryTool(
+                icon: LucideIcons.rss,
+                label: 'RSS 订阅',
+                onTap: () => _push(context, const RssSubscriptionsPage()),
               ),
             ),
           ],
@@ -118,6 +127,11 @@ class ClassicMineEntries extends StatelessWidget {
         children: [
           Divider(height: 1, thickness: 0.6, color: palette.line),
           if (showTools) ...[
+            ClassicMineEntryRow(
+              icon: LucideIcons.rss,
+              label: 'RSS 订阅',
+              onTap: () => _push(context, const RssSubscriptionsPage()),
+            ),
             ClassicMineEntryRow(
               icon: LucideIcons.hard_drive_download,
               label: '离线缓存',
