@@ -38,7 +38,9 @@ extension _ReaderPageBuild on _ReaderPageState {
               overlayOpacity: _displayPreferences.useCustomImage
                   ? _preferences.customImageOverlayOpacity
                   : 0,
-              lightText: _preferences.customImageLightText,
+              lightText:
+                  _displayPreferences.effectiveTextColor.computeLuminance() >
+                  0.4,
               onError: _onCustomBackgroundImageError,
             ),
           ),

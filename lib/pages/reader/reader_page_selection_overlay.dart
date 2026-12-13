@@ -19,7 +19,8 @@ extension _ReaderPageSelectionOverlay on _ReaderPageState {
     final narration = switch ((narrationUnderline, custom)) {
       (true, final int? c) =>
         c == null
-            ? preset.paletteOf(context).textColor
+            ? (layout.spec.bodyStyle.color ??
+                  preset.paletteOf(context).textColor)
             : Color(c).withValues(alpha: 1),
       (false, final int? c) =>
         c == null

@@ -124,12 +124,16 @@ extension _ReaderPagePreferences on _ReaderPageState {
       'bgStr': colors.background.toARGB32(),
       'bgTypeNight': 0,
       'bgStrNight': colors.background.toARGB32(),
-      'textColor': colors.text.toARGB32(),
-      'textColorNight': colors.text.toARGB32(),
+      if (_preferences.explicitTextColorFor('') == null)
+        'textColor': colors.text.toARGB32(),
+      if (_preferences.explicitTextColorFor('Night') == null)
+        'textColorNight': colors.text.toARGB32(),
       'textAccentColor': colors.accent.toARGB32(),
       'textAccentColorNight': colors.accent.toARGB32(),
-      'titleColor': colors.text.toARGB32(),
-      'titleColorNight': colors.text.toARGB32(),
+      if (_preferences.explicitTextColorFor('') == null)
+        'titleColor': colors.text.toARGB32(),
+      if (_preferences.explicitTextColorFor('Night') == null)
+        'titleColorNight': colors.text.toARGB32(),
     };
     return _preferences.copyWith(
       themePreset: _effectivePreset,

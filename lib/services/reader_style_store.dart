@@ -185,6 +185,28 @@ class ReaderStyleStore extends ChangeNotifier {
     );
   }
 
+  Future<ReaderPreferences> resolveActivePreset(
+    ReaderPreferences fallback,
+  ) async {
+    await load();
+    return _apply(
+      fallback,
+      _presets.firstWhere((p) => p.id == readStyleSelect).preferences,
+    );
+  }
+
+  Future<void> updateActivePreset(ReaderPreferences preferences) async {
+    await load();
+    final index = _presets.indexWhere((p) => p.id == readStyleSelect);
+    if (index < 0) return;
+    _presets[index] = ReaderStylePreset(
+      id: readStyleSelect,
+      name: _presets[index].name,
+      preferences: preferences,
+    );
+    await _save();
+  }
+
   Future<void> saveForBook(String bookId, ReaderPreferences preferences) async {
     await load();
     final config = book(bookId);

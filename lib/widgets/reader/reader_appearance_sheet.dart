@@ -22,6 +22,7 @@ import 'settings/reader_settings_widgets.dart';
 import 'settings/reader_turn_settings.dart';
 import 'settings/reader_typography_settings.dart';
 import 'settings/reader_style_colors.dart';
+import 'settings/reader_text_color_picker.dart';
 import 'settings/reader_texture_gallery.dart';
 
 enum ReaderSettingsSection { all, appearance, operations, listening }
@@ -295,12 +296,10 @@ class _ReaderAppearanceSheetState
         : theme.isDark
         ? 'Night'
         : '';
-    return value.style.update({
+    return value.style.remove(['textColor$suffix']).update({
       'bgType$suffix': 0,
       'bgStr$suffix':
           '#${theme.backgroundColor.toARGB32().toRadixString(16).padLeft(8, '0')}',
-      'textColor$suffix':
-          '#${theme.textColor.toARGB32().toRadixString(16).padLeft(8, '0')}',
       'textAccentColor$suffix':
           '#${theme.accentColor.toARGB32().toRadixString(16).padLeft(8, '0')}',
     });
@@ -420,6 +419,19 @@ class _ReaderAppearanceSheetState
               const ReaderSettingsDivider(),
               _classicFontSizeRow(),
               _classicBackgroundRow(preset),
+              ReaderTextColorRow(
+                value: value,
+                modeSuffix: preset.isEink
+                    ? 'EInk'
+                    : preset.isDark
+                    ? 'Night'
+                    : '',
+                previewBackground: _backgroundLocked
+                    ? preset.backgroundColor
+                    : null,
+                compact: true,
+                onChanged: _apply,
+              ),
               if (!_backgroundLocked && !preset.isEink)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
@@ -755,14 +767,24 @@ class _ReaderAppearanceSheetState
           ReaderSettingsChip(
             key: const ValueKey('reader-image-text-dark'),
             label: '深色文字',
-            selected: !value.customImageLightText,
-            onTap: () => _apply(value.copyWith(customImageLightText: false)),
+            selected:
+                !value.customImageLightText && value.explicitTextColor == null,
+            onTap: () => _apply(
+              value
+                  .withManualTextColor(null)
+                  .copyWith(customImageLightText: false),
+            ),
           ),
           ReaderSettingsChip(
             key: const ValueKey('reader-image-text-light'),
             label: '浅色文字',
-            selected: value.customImageLightText,
-            onTap: () => _apply(value.copyWith(customImageLightText: true)),
+            selected:
+                value.customImageLightText && value.explicitTextColor == null,
+            onTap: () => _apply(
+              value
+                  .withManualTextColor(null)
+                  .copyWith(customImageLightText: true),
+            ),
           ),
         ],
       ),
@@ -1142,6 +1164,20 @@ class _ReaderAppearanceSheetState
     ],
     'theme' => [
       _adjustment(_backgroundChoices()),
+      _adjustment(
+        ReaderTextColorRow(
+          value: value,
+          modeSuffix: _displayPreset.isEink
+              ? 'EInk'
+              : _displayPreset.isDark
+              ? 'Night'
+              : '',
+          previewBackground: _backgroundLocked
+              ? _displayPreset.backgroundColor
+              : null,
+          onChanged: _apply,
+        ),
+      ),
       if (!_backgroundLocked && !_displayPreset.isEink)
         _adjustment(ReaderTextureGallery(value: value, onChanged: _apply)),
       ReaderStyleColors(
