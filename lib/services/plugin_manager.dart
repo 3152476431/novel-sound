@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../models/media_item.dart';
 import 'backend_service.dart';
 import 'plugin_host_ffi.dart';
 
@@ -248,6 +249,9 @@ class PluginDiscoverItem {
     required this.latestChapter,
     required this.status,
     required this.tags,
+    this.coverUrl = '',
+    this.hot = '',
+    this.wordCount = 0,
   });
 
   final String bookId;
@@ -258,6 +262,46 @@ class PluginDiscoverItem {
   final String latestChapter;
   final String status;
   final List<String> tags;
+  final String coverUrl;
+  final String hot;
+  final int wordCount;
+
+  /// Map cleanly into the app's native [MediaItem] so built-in [HomeMediaCard]
+  /// renders cover, author, heat, tags, and length identically, while
+  /// gracefully degrading when a third-party plugin omits optional fields.
+  MediaItem toMediaItem({String kind = 'book', String source = 'plugin'}) {
+    final normStatus = status.trim().toLowerCase();
+    final creationStatus = normStatus == 'completed' || normStatus == '完结'
+        ? 0
+        : (normStatus == 'ongoing' || normStatus == '连载' ? 1 : -1);
+    final badgeText = category.trim().isNotEmpty
+        ? category.trim()
+        : (tags.isNotEmpty ? tags.first : '');
+    final heatText = hot.trim();
+    final scoreMatch = RegExp(r'^(\d+(?:\.\d+)?)\s*分?$').firstMatch(heatText);
+    final parsedScore = scoreMatch != null
+        ? double.tryParse(scoreMatch.group(1)!)
+        : null;
+    return MediaItem(
+      id: bookId,
+      title: title.trim().isEmpty ? '未命名作品' : title.trim(),
+      cover: coverUrl.trim(),
+      author: author.trim(),
+      badge: badgeText,
+      ep: latestChapter.trim().isNotEmpty ? latestChapter.trim() : heatText,
+      kind: kind,
+      readCount: parsedScore == null ? heatText : '',
+      creationStatus: creationStatus,
+      wordNumber: wordCount,
+      score: parsedScore,
+      intro: intro.trim(),
+      categories: tags.isNotEmpty
+          ? tags
+          : (category.trim().isNotEmpty ? [category.trim()] : const []),
+      rankTags: heatText.isNotEmpty ? [heatText] : const [],
+      source: source,
+    );
+  }
 
   static PluginDiscoverItem fromJson(Map<String, dynamic> j) =>
       PluginDiscoverItem(
@@ -270,9 +314,17 @@ class PluginDiscoverItem {
         status: (j['status'] ?? 'unknown').toString(),
         tags: (j['tags'] is List)
             ? (j['tags'] as List)
-                  .map((e) => e.toString())
+                  .map((e) => e.toString().trim())
+                  .where((e) => e.isNotEmpty)
                   .toList(growable: false)
             : const [],
+        coverUrl: (j['coverUrl'] ?? j['cover'] ?? j['thumbUrl'] ?? '')
+            .toString()
+            .trim(),
+        hot: (j['hot'] ?? j['score'] ?? j['heat'] ?? j['subInfo'] ?? '')
+            .toString()
+            .trim(),
+        wordCount: (j['wordCount'] as num?)?.toInt() ?? 0,
       );
 }
 
@@ -301,6 +353,9 @@ class PluginBookDetail {
     required this.wordCount,
     required this.chapterCount,
     required this.latestChapter,
+    this.coverUrl = '',
+    this.score = '',
+    this.tags = const [],
   });
 
   final String bookId;
@@ -312,6 +367,9 @@ class PluginBookDetail {
   final int wordCount;
   final int chapterCount;
   final String latestChapter;
+  final String coverUrl;
+  final String score;
+  final List<String> tags;
 
   static PluginBookDetail fromJson(Map<String, dynamic> j) => PluginBookDetail(
     bookId: (j['bookId'] ?? '').toString(),
@@ -323,6 +381,16 @@ class PluginBookDetail {
     wordCount: (j['wordCount'] as num?)?.toInt() ?? 0,
     chapterCount: (j['chapterCount'] as num?)?.toInt() ?? 0,
     latestChapter: (j['latestChapter'] ?? '').toString(),
+    coverUrl: (j['coverUrl'] ?? j['cover'] ?? j['thumbUrl'] ?? '')
+        .toString()
+        .trim(),
+    score: (j['score'] ?? j['hot'] ?? '').toString().trim(),
+    tags: (j['tags'] is List)
+        ? (j['tags'] as List)
+              .map((e) => e.toString().trim())
+              .where((e) => e.isNotEmpty)
+              .toList(growable: false)
+        : const [],
   );
 }
 
@@ -410,6 +478,9 @@ class PluginRankItem {
     this.score = '',
     this.category = '',
     this.intro = '',
+    this.coverUrl = '',
+    this.tags = const [],
+    this.wordCount = 0,
   });
 
   final int rank;
@@ -419,6 +490,23 @@ class PluginRankItem {
   final String score;
   final String category;
   final String intro;
+  final String coverUrl;
+  final List<String> tags;
+  final int wordCount;
+
+  PluginDiscoverItem toDiscoverItem() => PluginDiscoverItem(
+    bookId: bookId,
+    title: title,
+    author: author,
+    category: category,
+    intro: intro,
+    latestChapter: '',
+    status: 'unknown',
+    tags: tags,
+    coverUrl: coverUrl,
+    hot: score,
+    wordCount: wordCount,
+  );
 
   static PluginRankItem fromJson(Map<String, dynamic> j, int fallbackRank) =>
       PluginRankItem(
@@ -426,9 +514,19 @@ class PluginRankItem {
         bookId: (j['bookId'] ?? '').toString(),
         title: (j['title'] ?? '').toString(),
         author: (j['author'] ?? '').toString(),
-        score: (j['score'] ?? j['hot'] ?? '').toString(),
+        score: (j['score'] ?? j['hot'] ?? '').toString().trim(),
         category: (j['category'] ?? '').toString(),
         intro: (j['intro'] ?? '').toString(),
+        coverUrl: (j['coverUrl'] ?? j['cover'] ?? j['thumbUrl'] ?? '')
+            .toString()
+            .trim(),
+        tags: (j['tags'] is List)
+            ? (j['tags'] as List)
+                  .map((e) => e.toString().trim())
+                  .where((e) => e.isNotEmpty)
+                  .toList(growable: false)
+            : const [],
+        wordCount: (j['wordCount'] as num?)?.toInt() ?? 0,
       );
 }
 
