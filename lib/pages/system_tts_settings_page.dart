@@ -258,6 +258,16 @@ class _SystemTtsSettingsPageState extends State<SystemTtsSettingsPage>
                           message: '请先安装并在引擎应用中配置中文语音，以下语速与音调设置可预先保存。',
                         ),
                         const SizedBox(height: 12),
+                        Center(
+                          child: SettingsAction(
+                            label: isLinuxDesktop ? '查看语音配置指引' : '打开系统语音设置',
+                            icon: LucideIcons.settings_2,
+                            style: SettingsActionStyle.outlined,
+                            expand: true,
+                            onPressed: _openSettings,
+                          ),
+                        ),
+                        const SizedBox(height: 16),
                       ],
                       SettingsCard(
                         children: [
@@ -300,16 +310,18 @@ class _SystemTtsSettingsPageState extends State<SystemTtsSettingsPage>
                         ),
                       ],
                     ],
-                    const SizedBox(height: 14),
-                    Center(
-                      child: SettingsAction(
-                        label: isLinuxDesktop ? '查看语音配置指引' : '打开系统语音设置',
-                        icon: LucideIcons.settings_2,
-                        style: SettingsActionStyle.outlined,
-                        expand: true,
-                        onPressed: _openSettings,
+                    if (_engines.isNotEmpty || _error != null) ...[
+                      const SizedBox(height: 14),
+                      Center(
+                        child: SettingsAction(
+                          label: isLinuxDesktop ? '查看语音配置指引' : '打开系统语音设置',
+                          icon: LucideIcons.settings_2,
+                          style: SettingsActionStyle.outlined,
+                          expand: true,
+                          onPressed: _openSettings,
+                        ),
                       ),
-                    ),
+                    ],
                   ],
                 ),
               ),
