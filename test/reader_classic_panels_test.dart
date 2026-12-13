@@ -644,7 +644,7 @@ void main() {
       'classic result list keeps UTF-16 offsets and returns a match',
       (tester) async {
         final store = await _style(AppThemeStyle.classic);
-        final launched = await _launch<ReaderFindMatch>(
+        final launched = await _launch<ReaderFindPanelSelection>(
           tester,
           store,
           const ReaderFindPanel(
@@ -676,14 +676,15 @@ void main() {
         // two UTF-16 units, exactly like the reader engine's mapping).
         await tester.tap(find.byKey(const ValueKey('reader-find-result-1')));
         await tester.pumpAndSettle();
-        final match = launched.value!;
+        final session = launched.value!;
+        final match = session.matches[session.selectedIndex];
         expect((match.start, match.end), (47, 49));
       },
     );
 
     testWidgets('archive keeps its own header and scroll view', (tester) async {
       final store = await _style(AppThemeStyle.archive);
-      await _launch<ReaderFindMatch>(
+      await _launch<ReaderFindPanelSelection>(
         tester,
         store,
         const ReaderFindPanel(
@@ -815,7 +816,7 @@ void main() {
             '第 $index 段 山中 有风，'
             '${'继续阅读的内容' * (index % 3 + 1)}',
       ).join();
-      await _launch<ReaderFindMatch>(
+      await _launch<ReaderFindPanelSelection>(
         tester,
         store,
         ReaderFindPanel(
@@ -864,7 +865,7 @@ void main() {
         const ReaderFindParagraph(start: 0, text: '原文 山中 内容'),
       ]);
       addTearDown(paragraphs.dispose);
-      await _launch<ReaderFindMatch>(
+      await _launch<ReaderFindPanelSelection>(
         tester,
         store,
         ValueListenableBuilder<List<ReaderFindParagraph>>(
@@ -909,7 +910,7 @@ void main() {
         paragraphs.add(ReaderFindParagraph(start: start, text: text));
         start += text.length + 1;
       }
-      await _launch<ReaderFindMatch>(
+      await _launch<ReaderFindPanelSelection>(
         tester,
         store,
         ReaderFindPanel(
@@ -964,7 +965,7 @@ void main() {
       tester,
     ) async {
       final store = await _style(AppThemeStyle.classic);
-      await _launch<ReaderFindMatch>(
+      await _launch<ReaderFindPanelSelection>(
         tester,
         store,
         const ReaderFindPanel(
