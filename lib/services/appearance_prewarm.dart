@@ -2,6 +2,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app_theme.dart';
 import 'app_theme_style.dart';
+import 'renderer_capabilities.dart';
 
 /// 首帧之前的外观预热：只读主题 / 墨水屏 / OLED 三个键，写进全局 notifier。
 ///
@@ -16,6 +17,7 @@ import 'app_theme_style.dart';
 /// `load()` 之后就不再读盘，测试没法用它验证样式键这一段。
 Future<void> primeAppearance({AppThemeStyleStore? styleStore}) async {
   try {
+    await probeRendererCapabilities();
     await (styleStore ?? AppThemeStyleStore.instance).load();
     final sp = await SharedPreferences.getInstance();
     // 与整包本地数据同形：`getString` 在键值被历史写成非 String 时会抛

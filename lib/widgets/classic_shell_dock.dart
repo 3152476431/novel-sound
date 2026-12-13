@@ -9,6 +9,7 @@ import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:flutter_lucide/flutter_lucide.dart';
 
 import '../services/app_theme.dart';
+import '../services/renderer_capabilities.dart';
 import 'home/home_design.dart';
 
 class ClassicShellDock extends StatefulWidget {
@@ -423,7 +424,7 @@ class _ClassicShellDockState extends State<ClassicShellDock> {
               child: Container(
                 decoration: BoxDecoration(
                   borderRadius: borderRadius,
-                  boxShadow: eink
+                  boxShadow: eink || usesSoftwareGpuRendering
                       ? null
                       : [
                           BoxShadow(
@@ -447,7 +448,8 @@ class _ClassicShellDockState extends State<ClassicShellDock> {
                   child:
                       eink ||
                           (widget.showDrama && widget.selectedIndex == 1) ||
-                          oled
+                          oled ||
+                          usesSoftwareGpuRendering
                       ? bar
                       : BackdropFilter(
                           filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),

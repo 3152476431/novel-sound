@@ -26,6 +26,7 @@ class MainActivity : FlutterActivity() {
     private var volumeChannel: MethodChannel? = null
     private var hapticsChannel: MethodChannel? = null
     private var coreRestartChannel: MethodChannel? = null
+    private var rendererChannel: MethodChannel? = null
     private var pictureInPictureChannel: MethodChannel? = null
     private var pictureInPictureAutoEnter = false
     private var pictureInPictureParams: PictureInPictureParams? = null
@@ -44,7 +45,7 @@ class MainActivity : FlutterActivity() {
         super.getFlutterShellArgs().also {
             // Runs before the engine/FlutterLoader starts; configureFlutterEngine is
             // too late to select the process-wide rendering backend.
-            RendererCompatibility.configure(it)
+            RendererCompatibility.configure(this, it)
         }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -141,6 +142,21 @@ class MainActivity : FlutterActivity() {
                 }
             }
 
+        rendererChannel =
+            MethodChannel(
+                flutterEngine.dartExecutor.binaryMessenger,
+                "fqapp/renderer",
+            ).also { channel ->
+                channel.setMethodCallHandler { call, result ->
+                    when (call.method) {
+                        "hasHardwareGles2" ->
+                            result.success(RendererCompatibility.hasHardwareGles2(this))
+
+                        else -> result.notImplemented()
+                    }
+                }
+            }
+
         // 音量键翻页通道：Dart -> 原生 setEnabled 控制是否拦截；原生 -> Dart
         // volumeKey 回调翻页方向（+1 下一页 / -1 上一页）。
         volumeChannel =
@@ -174,6 +190,8 @@ class MainActivity : FlutterActivity() {
         hapticsChannel = null
         coreRestartChannel?.setMethodCallHandler(null)
         coreRestartChannel = null
+        rendererChannel?.setMethodCallHandler(null)
+        rendererChannel = null
         pictureInPictureChannel?.setMethodCallHandler(null)
         pictureInPictureChannel = null
         super.cleanUpFlutterEngine(flutterEngine)
