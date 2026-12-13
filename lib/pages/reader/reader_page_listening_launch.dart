@@ -133,9 +133,9 @@ extension _ReaderPageListeningLaunch on _ReaderPageState {
         bookId: widget.bookId,
         title: widget.title,
         coverUrl: widget.cover,
-        chapters: widget.chapters,
+        chapters: _sourceChapters,
         startIndex: ReaderChapterOrder.instance.indexOfChapter(
-          widget.chapters,
+          _sourceChapters,
           chapterId,
         ),
         initialContent: content,
@@ -224,7 +224,7 @@ extension _ReaderPageListeningLaunch on _ReaderPageState {
     _showMessage('正在开始播放…');
     final chapter = _chapter;
     final chapterIndex = ReaderChapterOrder.instance.indexOfChapter(
-      widget.chapters,
+      _sourceChapters,
       chapter.itemId,
     );
     try {
@@ -298,7 +298,7 @@ extension _ReaderPageListeningLaunch on _ReaderPageState {
         bookId: reuseLive ? listening.bookId! : widget.bookId,
         title: widget.title,
         cover: widget.cover,
-        chapters: widget.chapters,
+        chapters: _sourceChapters,
         startIndex: chapterIndex,
         resumeSession: reuseLive,
         // 沿用正在听的那个音色：不传的话播放页只能挑默认音色，

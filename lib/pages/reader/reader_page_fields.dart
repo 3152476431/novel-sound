@@ -5,7 +5,9 @@ part of '../reader_page.dart';
 mixin _ReaderPageFields on State<ReaderPage> {
   var _joinedKey = GlobalKey<ReaderJoinedScrollState>();
   late int _index;
+  late List<Chapter> _sourceChapters;
   late List<Chapter> _chapters;
+  bool _isLocalTxtBook = false;
   int _chapterOrderRevision = 0;
   VoidCallback? _unsubscribeChapterOrder;
   Future<Set<String>>? _tocCachedIdsFuture;
