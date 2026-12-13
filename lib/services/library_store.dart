@@ -22,20 +22,28 @@ String historySource(Map<String, dynamic> entry) =>
 
 /// Rebuilds the physical Hive key from a portable content ID.
 ///
-/// Fanqie books keep their historical bare key. Audio and manga retain their
-/// kind scope, while Shuqi books use a source prefix to avoid colliding with a
-/// Fanqie book that has the same numeric ID.
+/// Fanqie keeps its historical keys; other providers include a source scope.
+/// Shuqi keeps its existing `shuqi:<id>` format, and Legado's own book IDs
+/// already contain a source hash.
 String historyStorageKeyFor(
   String contentId,
   String kind, {
   String source = ShelfIdentity.fanqie,
 }) {
-  if (kind == 'audio' || kind == 'manga') return '$kind:$contentId';
-  if (ShelfIdentity.normalizeSource(source) == shuqiSourceId &&
-      kind == 'book') {
+  final normalized = ShelfIdentity.normalizeSource(source);
+  if (normalized == ShelfIdentity.fanqie) {
+    if (kind == 'audio' || kind == 'manga') return '$kind:$contentId';
+    return contentId;
+  }
+  // Keep the existing Shuqi key stable for old history and chapter caches.
+  if (normalized == shuqiSourceId && kind == 'book') {
     return 'shuqi:$contentId';
   }
-  return contentId;
+  // Legado's durable book IDs already include a hash of the source URL.
+  if (normalized.startsWith('legado_') && contentId.startsWith('legado:')) {
+    return contentId;
+  }
+  return '$normalized:$kind:$contentId';
 }
 
 abstract interface class ReaderStore {
@@ -473,7 +481,7 @@ class LibraryStore implements ReaderStore {
           'id': key,
           'source': source,
           if (key != contentId) 'contentId': contentId,
-          if (source == shuqiSourceId && kind == 'book')
+          if (source != ShelfIdentity.fanqie && kind == 'book')
             if (entry['bookId'] != null) 'bookId': key,
         });
         identities.add(identity);
