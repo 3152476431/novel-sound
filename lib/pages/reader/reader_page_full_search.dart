@@ -65,6 +65,7 @@ extension _ReaderPageFullSearch on _ReaderPageState {
                   ? _aiPreviewSourceEnd
                   : null,
               replacementEngine: widget.replacementEngine,
+              replacementContext: _replacementContext,
             );
             cancellation.throwIfCancelled();
             return ReaderContentConfig.transformReplacement(

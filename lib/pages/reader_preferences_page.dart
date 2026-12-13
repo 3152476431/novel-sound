@@ -13,6 +13,7 @@ import '../widgets/reader/reader_theme.dart';
 import '../widgets/reader/reader_value_slider.dart';
 import '../widgets/reader/settings/reader_font_picker_sheet.dart';
 import '../widgets/reader/settings/reader_settings_widgets.dart';
+import '../widgets/reader/settings/reader_turn_preview.dart';
 import '../widgets/settings/settings_widgets.dart';
 import '../widgets/wenku/wenku_ui.dart';
 
@@ -360,36 +361,39 @@ class _ReaderPreferencesPageState extends State<ReaderPreferencesPage>
                 _choiceRow(
                   label: '翻页动画',
                   choices: [
-                    _Choice(
-                      '平移',
-                      _value.pageTurnStyle == ReaderPageTurnStyle.slide,
-                    ),
-                    _Choice(
-                      '覆盖',
-                      _value.pageTurnStyle == ReaderPageTurnStyle.cover,
-                    ),
-                    _Choice(
-                      '仿真',
-                      _value.pageTurnStyle == ReaderPageTurnStyle.curl,
-                    ),
-                    _Choice(
-                      '无动画',
-                      _value.pageTurnStyle == ReaderPageTurnStyle.none,
-                    ),
+                    for (final style in const [
+                      ReaderPageTurnStyle.slide,
+                      ReaderPageTurnStyle.cover,
+                      ReaderPageTurnStyle.curl,
+                      ReaderPageTurnStyle.none,
+                      ...ReaderPageTurnStyle.shaderStyles,
+                    ])
+                      _Choice(style.label, _value.pageTurnStyle == style),
                   ],
                   onSelected: (index) => _apply(
                     (value) => value.copyWith(
-                      pageTurnStyle: ReaderPageTurnStyle.values.firstWhere(
-                        (style) => switch (index) {
-                          0 => style == ReaderPageTurnStyle.slide,
-                          1 => style == ReaderPageTurnStyle.cover,
-                          2 => style == ReaderPageTurnStyle.curl,
-                          _ => style == ReaderPageTurnStyle.none,
-                        },
-                      ),
+                      pageTurnStyle: const [
+                        ReaderPageTurnStyle.slide,
+                        ReaderPageTurnStyle.cover,
+                        ReaderPageTurnStyle.curl,
+                        ReaderPageTurnStyle.none,
+                        ...ReaderPageTurnStyle.shaderStyles,
+                      ][index],
                       instantSwipeTurn: false,
                     ),
                   ),
+                ),
+              if (_value.pageMode == ReaderPageMode.paged)
+                ReaderTurnPreview(
+                  value: _value,
+                  eink: _settingsPreset.isEink,
+                  backgroundColor: _backgroundLocked
+                      ? _settingsPreset.backgroundColor
+                      : null,
+                  textColor: _backgroundLocked
+                      ? _settingsPreset.textColor
+                      : null,
+                  fontFamily: _fontFamily,
                 ),
               if (_value.pageMode == ReaderPageMode.paged)
                 _choiceRow(

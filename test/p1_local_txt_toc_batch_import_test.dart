@@ -334,4 +334,38 @@ void main() {
       expect(find.textContaining('共 3 章'), findsOneWidget);
     },
   );
+
+  test(
+    'updateMetadata preserves TXT TOC rule metadata, source file, and SHA256 hash',
+    () async {
+      const source = '第一章 初见\n第一段内容。\n\n第二章 重逢\n第二段内容。';
+      final imported = await bookStore.importBytes(
+        fileName: '共存校验.txt',
+        bytes: Uint8List.fromList(utf8.encode(source)),
+      );
+      expect(imported.sourceFile, isNotNull);
+      expect(imported.sourceSha256, isNotNull);
+      expect(imported.tocRuleId, isNotNull);
+
+      final updated = await bookStore.updateMetadata(
+        imported.id,
+        title: '改名后的共存校验',
+        author: '新作者',
+      );
+      expect(updated, isNotNull);
+      expect(updated!.title, '改名后的共存校验');
+      expect(updated.author, '新作者');
+      expect(updated.sourceFile, imported.sourceFile);
+      expect(updated.tocRuleId, imported.tocRuleId);
+      expect(updated.tocRuleName, imported.tocRuleName);
+      expect(updated.tocRulePattern, imported.tocRulePattern);
+      expect(updated.sourceSha256, imported.sourceSha256);
+      expect(updated.sourceByteLength, imported.sourceByteLength);
+
+      final reloaded = await bookStore.book(imported.id);
+      expect(reloaded?.sourceFile, imported.sourceFile);
+      expect(reloaded?.sourceSha256, imported.sourceSha256);
+      expect(await bookStore.readTxtSource(imported.id), contains('第一段内容'));
+    },
+  );
 }

@@ -8,6 +8,7 @@ mixin _LibraryClassicChrome on _LibraryShelfViews {
   bool _classicHasFiltersForTab(int tab) =>
       _activeFiltersForTab(tab) > 0 ||
       _categoryForTab(tab) != ShelfCategory.all ||
+      (tab != 1 && _hasShelfSearch) ||
       (tab == 0 && _shelfKindFilter != null) ||
       (tab == 2 && _collectionFilter != null);
 
@@ -93,6 +94,20 @@ mixin _LibraryClassicChrome on _LibraryShelfViews {
             ),
           ),
         ),
+        if (_tab != 1 && _tab != _cachedTabIndex)
+          IconButton(
+            key: const Key('shelf-in-search-toggle'),
+            tooltip: '架内搜索',
+            onPressed: _toggleShelfSearch,
+            style: IconButton.styleFrom(
+              foregroundColor: _shelfSearchOpen || _hasShelfSearch
+                  ? HomePalette.accentOf(context)
+                  : palette.ink,
+              padding: const EdgeInsets.all(8),
+              minimumSize: const Size(48, 48),
+            ),
+            icon: const Icon(Icons.manage_search, size: 22),
+          ),
         if (!(isWindowsDesktop && DesktopShellScope.hasFrameOf(context))) ...[
           IconButton(
             key: const Key('library-search-button'),
@@ -289,11 +304,15 @@ mixin _LibraryClassicChrome on _LibraryShelfViews {
           },
         ),
         if (tab == 0) ...[
+          _buildShelfGroupStrip(0),
           const SizedBox(height: 2),
           ShelfKindFilter(
             selected: _shelfKindFilter,
             onChanged: (value) => setState(() => _shelfKindFilter = value),
           ),
+          _buildShelfSearchBar(0),
+        ] else if (tab == 2) ...[
+          _buildShelfSearchBar(2),
         ],
       ],
     ),
@@ -488,7 +507,28 @@ mixin _LibraryClassicChrome on _LibraryShelfViews {
             vertical: ShelfTokens.spaceXS,
           ),
           child: Wrap(
+            alignment: WrapAlignment.spaceEvenly,
             children: [
+              if (removing)
+                _ClassicBottomAction(
+                  key: const Key('shelf-pin-action'),
+                  icon: _allSelectedPinned
+                      ? LucideIcons.pin_off
+                      : LucideIcons.pin,
+                  label: _allSelectedPinned ? '取消置顶' : '置顶',
+                  color: palette.ink,
+                  onTap: enabled ? () => unawaited(_togglePinSelected()) : null,
+                ),
+              if (removing)
+                _ClassicBottomAction(
+                  key: const Key('shelf-edit-info-action'),
+                  icon: LucideIcons.pencil,
+                  label: '编辑信息',
+                  color: palette.ink,
+                  onTap: enabled && _selected.length == 1
+                      ? () => unawaited(_editSelectedBookInfo())
+                      : null,
+                ),
               _ClassicBottomAction(
                 key: const Key('shelf-move-category-action'),
                 icon: LucideIcons.folder,

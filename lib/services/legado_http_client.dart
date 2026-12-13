@@ -6,8 +6,9 @@ import 'package:http/http.dart' as http;
 
 import '../models/legado_book_source.dart';
 import 'legado_source_store.dart';
+import 'legado_webview_client.dart';
 
-/// Parsed Legado URL specification: `url,{"method":"POST","body":"...","headers":{...},"charset":"gbk"}`.
+/// Parsed Legado URL specification: `url,{"method":"POST","body":"...","headers":{...},"charset":"gbk","webView":true}`.
 class LegadoRequestSpec {
   const LegadoRequestSpec({
     required this.url,
@@ -15,6 +16,9 @@ class LegadoRequestSpec {
     this.body,
     this.headers = const {},
     this.charsetName = '',
+    this.useWebView = false,
+    this.webJs = '',
+    this.sourceRegex = '',
   });
 
   final String url;
@@ -22,6 +26,9 @@ class LegadoRequestSpec {
   final String? body;
   final Map<String, String> headers;
   final String charsetName;
+  final bool useWebView;
+  final String webJs;
+  final String sourceRegex;
 }
 
 /// Decoded HTTP response returned by [LegadoHttpClient].
@@ -225,12 +232,23 @@ class LegadoHttpClient {
       headers.addAll(parseHeaderString(optHeaders));
     }
 
+    final rawWebView = opts['webView'];
+    final useWebView =
+        rawWebView == true ||
+        rawWebView?.toString().trim().toLowerCase() == 'true' ||
+        rawWebView?.toString().trim() == '1';
+    final webJs = (opts['webJs'] ?? '').toString().trim();
+    final sourceRegex = (opts['sourceRegex'] ?? '').toString().trim();
+
     return LegadoRequestSpec(
       url: resolvedUrl,
       method: method.isEmpty ? 'GET' : method,
       body: body,
       headers: headers,
       charsetName: charsetName,
+      useWebView: useWebView,
+      webJs: webJs,
+      sourceRegex: sourceRegex,
     );
   }
 
@@ -310,6 +328,29 @@ class LegadoHttpClient {
           headers['Cookie'] = cookie;
         }
       }
+    }
+
+    if (spec.useWebView && source != null) {
+      final wv = await LegadoWebViewClient.fetch(
+        source: source,
+        url: spec.url,
+        method: spec.method,
+        body: spec.body,
+        js: spec.webJs.isEmpty ? null : spec.webJs,
+        sourceRegex: spec.sourceRegex.isEmpty ? null : spec.sourceRegex,
+        headers: headers,
+        store: _store,
+      );
+      final bodyText = wv.jsResult.isNotEmpty ? wv.jsResult : wv.html;
+      return LegadoHttpResponse(
+        url: wv.url.isNotEmpty ? wv.url : spec.url,
+        statusCode: wv.statusCode,
+        body: bodyText,
+        bodyBytes: Uint8List.fromList(utf8.encode(bodyText)),
+        headers: wv.cookieHeader.isEmpty
+            ? const {}
+            : {'set-cookie': wv.cookieHeader},
+      );
     }
 
     final req = http.Request(spec.method, uri)..headers.addAll(headers);

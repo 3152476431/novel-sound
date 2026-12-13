@@ -21,6 +21,24 @@ class AudioPlaybackScope extends StatefulWidget {
     return owner.startSystemTts(book);
   }
 
+  /// Applies updated TTS preferences live to an active system-TTS session, if any.
+  static Future<void> applySystemTtsPreferences(
+    BuildContext context,
+    SystemTtsPreferences prefs,
+  ) {
+    final owner = context.findAncestorStateOfType<_AudioPlaybackScopeState>();
+    final tts = owner?._tts;
+    if (tts == null || tts.closed) return Future<void>.value();
+    return tts.applyPreferences(prefs);
+  }
+
+  /// Returns the currently active system-TTS playback controller, if any.
+  static SystemTtsPlayback? activeSystemTts(BuildContext context) {
+    final owner = context.findAncestorStateOfType<_AudioPlaybackScopeState>();
+    final tts = owner?._tts;
+    return tts != null && !tts.closed ? tts : null;
+  }
+
   /// Stops a system-TTS session for [bookId], if one exists. Used before an AI
   /// display update when playback is paused so resuming cannot read stale text.
   static Future<void> stopSystemTtsForBook(

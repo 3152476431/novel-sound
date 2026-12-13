@@ -115,6 +115,20 @@ extension _ReaderPageListening on _ReaderPageState {
       // Unmappable upstream coordinates must still allow the text fallbacks.
       if (translated != null) return (translated.start, translated.end);
     }
+    final sourceRange = session.sentenceSourceRange;
+    if (sourceRange != null &&
+        session.textReplacementRevision ==
+            (_replacement?.snapshotRevision ?? 0)) {
+      final start = layout.displayOffsetForSource(
+        sourceRange.start,
+        bias: TextBoundaryBias.start,
+      );
+      final end = layout.displayOffsetForSource(
+        sourceRange.end,
+        bias: TextBoundaryBias.end,
+      );
+      if (end > start) return (start, end);
+    }
     final ttsRange = session.sentenceRange;
     if (ttsRange != null &&
         session.textReplacementRevision ==

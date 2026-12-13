@@ -1050,20 +1050,86 @@ class DesktopPlatform with WindowListener {
                   },
           ],
         };
+      case 'voices':
+        final voices = await _tts.getVoices;
+        return [
+          if (voices is List)
+            for (final voice in voices)
+              if (voice is Map && voice['name'] is String)
+                {
+                  'name': jsonEncode({
+                    'name': voice['name'],
+                    'locale': voice['locale']?.toString() ?? '',
+                  }),
+                  'locale': voice['locale']?.toString() ?? '',
+                  'label': '${voice['name']} (${voice['locale'] ?? ''})',
+                  'network': false,
+                  'quality': 300,
+                },
+        ];
       case 'initialize':
         await _tts.stop();
         _utterance = null;
+        final voiceArg = args['voice'];
         final engine = args['engine'];
-        if (engine is String && engine.startsWith('{')) {
+        if (voiceArg is String && voiceArg.startsWith('{')) {
+          final voice = (jsonDecode(voiceArg) as Map).cast<String, String>();
+          await _tts.setVoice(voice);
+        } else if (engine is String && engine.startsWith('{')) {
           final voice = (jsonDecode(engine) as Map).cast<String, String>();
           await _tts.setVoice(voice);
         } else {
           await _tts.setLanguage('zh-CN');
         }
-        // Windows flutter_tts adds the SAPI 0.5 baseline internally.
-        final rate = (args['rate'] as num?)?.toDouble() ?? 1;
-        await _tts.setSpeechRate(rate - .5);
+        final rate = ((args['rate'] as num?)?.toDouble() ?? 1).clamp(0.5, 3.0);
+        await _tts.setSpeechRate((rate * 0.5).clamp(0.1, 1.0).toDouble());
+        final pitch = ((args['pitch'] as num?)?.toDouble() ?? 1).clamp(
+          0.5,
+          2.0,
+        );
+        await _tts.setPitch(pitch.toDouble());
         return 300;
+      case 'setRate':
+        final rate = ((args['rate'] as num?)?.toDouble() ?? 1).clamp(0.5, 3.0);
+        await _tts.setSpeechRate((rate * 0.5).clamp(0.1, 1.0).toDouble());
+        return null;
+      case 'setPitch':
+        final pitch = ((args['pitch'] as num?)?.toDouble() ?? 1).clamp(
+          0.5,
+          2.0,
+        );
+        await _tts.setPitch(pitch.toDouble());
+        return null;
+      case 'setVoice':
+        final voiceArg = args['voice'];
+        if (voiceArg is String && voiceArg.startsWith('{')) {
+          final voice = (jsonDecode(voiceArg) as Map).cast<String, String>();
+          await _tts.setVoice(voice);
+        } else {
+          await _tts.setLanguage('zh-CN');
+        }
+        return null;
+      case 'preview':
+        await _tts.stop();
+        final voiceArg = args['voice'];
+        if (voiceArg is String && voiceArg.startsWith('{')) {
+          final voice = (jsonDecode(voiceArg) as Map).cast<String, String>();
+          await _tts.setVoice(voice);
+        } else {
+          await _tts.setLanguage('zh-CN');
+        }
+        final rate = ((args['rate'] as num?)?.toDouble() ?? 1).clamp(0.5, 3.0);
+        await _tts.setSpeechRate((rate * 0.5).clamp(0.1, 1.0).toDouble());
+        final pitch = ((args['pitch'] as num?)?.toDouble() ?? 1).clamp(
+          0.5,
+          2.0,
+        );
+        await _tts.setPitch(pitch.toDouble());
+        final text = (args['text'] as String?)?.trim().isNotEmpty == true
+            ? args['text'] as String
+            : '这是一段系统朗读试听，当前语速与音调已生效。';
+        await _tts.speak(text);
+        return null;
       case 'speak':
         _utterance = args['id'] as String;
         final result = await _tts.speak(args['text'] as String);

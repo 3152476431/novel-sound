@@ -9,6 +9,7 @@ import 'package:pointycastle/export.dart' as pc;
 import '../models/legado_book_source.dart';
 import 'legado_http_client.dart';
 import 'legado_source_store.dart';
+import 'legado_webview_client.dart';
 
 /// Callback wired by [LegadoRuleEngine] so JS rules can call `java.getString`,
 /// `java.getStringList`, and `java.getElements` against the active document.
@@ -71,56 +72,147 @@ class LegadoJsEngine {
   final LegadoSourceStore _store;
   LegadoRuleQueryString? _queryString;
   LegadoRuleQueryList? _queryList;
+  List<String> Function(String rule, String content, String baseUrl)?
+  _queryElements;
 
   static final Map<String, ({String value, int? expiresAtMs})> _memCache = {};
 
   void attachRuleCallbacks({
     required LegadoRuleQueryString queryString,
     required LegadoRuleQueryList queryList,
+    List<String> Function(String rule, String content, String baseUrl)?
+    queryElements,
   }) {
     _queryString = queryString;
     _queryList = queryList;
+    _queryElements = queryElements;
   }
 
-  /// Lift Legado's synchronous network calls (`java.ajax`, `java.ajaxAll`,
-  /// `java.connect`, `java.get`, `java.post`, `java.head`, `java.webView`) into
-  /// `await __legadoAsync...` inside an async IIFE so community JS rules run
-  /// identically without requiring authors to add `await`.
-  static String liftAsyncHostCalls(String code) {
-    final hasNetCall = RegExp(
-      r'\bjava\.(ajax|ajaxAll|connect|get|post|head|webView)\s*\(',
-    ).hasMatch(code);
-    if (!hasNetCall) return code;
+  static const _alwaysAsyncJavaMethods = <String>{
+    'ajax',
+    'ajaxAll',
+    'connect',
+    'post',
+    'head',
+    'webView',
+    'webViewGetSource',
+    'webViewGetOverrideUrl',
+    'startBrowser',
+    'startBrowserAwait',
+  };
 
-    var rewritten = code;
-    // Do not double-await calls already preceded by `await`.
-    rewritten = rewritten.replaceAllMapped(
-      RegExp(
-        r'(?<!await\s)\bjava\.(ajax|ajaxAll|connect|post|head|webView)\s*\(',
-      ),
-      (m) => 'await java.${m.group(1)}(',
+  /// Lift Legado's synchronous network/WebView calls into parenthesized
+  /// `(await java.<fn>(...))` so chained calls like `java.ajax(u).match(...)`
+  /// and `java.startBrowserAwait(u, t).body()` work natively without rewriting
+  /// community scripts.
+  static String liftAsyncHostCalls(String code) {
+    final callRe = RegExp(
+      r'\bjava\.(ajax|ajaxAll|connect|get|post|head|webView|webViewGetSource|webViewGetOverrideUrl|startBrowser|startBrowserAwait)\s*\(',
     );
-    // `java.get(url, headers)` (2 args) or `java.get("http...")` is network;
-    // `java.get("varKey")` (1 non-URL arg) is variable lookup — keep sync!
-    rewritten = rewritten.replaceAllMapped(
-      RegExp(r'(?<!await\s)\bjava\.get\s*\(([^()]+)\)'),
-      (m) {
-        final args = m.group(1) ?? '';
+    if (!callRe.hasMatch(code)) return code;
+
+    final sb = StringBuffer();
+    var pos = 0;
+    while (pos < code.length) {
+      final m = callRe.firstMatch(code.substring(pos));
+      if (m == null) {
+        sb.write(code.substring(pos));
+        break;
+      }
+      final matchStart = pos + m.start;
+      final openParen = pos + m.end - 1;
+      final method = m.group(1)!;
+
+      // Find matching closing paren (respecting strings and nested parens).
+      var depth = 0;
+      var inSingle = false;
+      var inDouble = false;
+      var inTick = false;
+      var escaped = false;
+      var closeParen = -1;
+      for (var i = openParen; i < code.length; i++) {
+        final ch = code[i];
+        if (escaped) {
+          escaped = false;
+          continue;
+        }
+        if (ch == r'\' && (inSingle || inDouble || inTick)) {
+          escaped = true;
+          continue;
+        }
+        if (ch == "'" && !inDouble && !inTick) {
+          inSingle = !inSingle;
+          continue;
+        }
+        if (ch == '"' && !inSingle && !inTick) {
+          inDouble = !inDouble;
+          continue;
+        }
+        if (ch == '`' && !inSingle && !inDouble) {
+          inTick = !inTick;
+          continue;
+        }
+        if (inSingle || inDouble || inTick) continue;
+        if (ch == '(') depth++;
+        if (ch == ')') {
+          depth--;
+          if (depth == 0) {
+            closeParen = i;
+            break;
+          }
+        }
+      }
+      if (closeParen < 0) {
+        sb.write(code.substring(pos));
+        break;
+      }
+
+      final prefixBefore = code.substring(0, matchStart);
+      final alreadyAwaited = RegExp(r'\bawait\s+$').hasMatch(prefixBefore);
+      final args = code.substring(openParen + 1, closeParen);
+
+      sb.write(code.substring(pos, matchStart));
+      if (alreadyAwaited) {
+        sb.write(code.substring(matchStart, closeParen + 1));
+      } else if (_alwaysAsyncJavaMethods.contains(method)) {
+        final liftedArgs = liftAsyncHostCalls(args);
+        sb.write('(await java.$method($liftedArgs))');
+      } else if (method == 'get') {
         final looksNetwork =
             args.contains(',') ||
             args.contains('http://') ||
             args.contains('https://');
         if (looksNetwork) {
-          return 'await java.__httpGet($args)';
+          final liftedArgs = liftAsyncHostCalls(args);
+          sb.write('(await java.__httpGet($liftedArgs))');
+        } else {
+          sb.write(code.substring(matchStart, closeParen + 1));
         }
-        return m.group(0)!;
-      },
-    );
-    // Promote any declared helper function whose body now contains `await`.
+      } else {
+        sb.write(code.substring(matchStart, closeParen + 1));
+      }
+      pos = closeParen + 1;
+    }
+
+    var rewritten = sb.toString();
+    // Promote any declared helper function or object method whose body now contains `await`.
     rewritten = rewritten.replaceAllMapped(
       RegExp(r'(?<!async\s)\bfunction\s+([a-zA-Z_$][\w$]*)\s*\(([^)]*)\)\s*\{'),
       (m) => 'async function ${m.group(1)}(${m.group(2)}) {',
     );
+    rewritten = rewritten.replaceAllMapped(
+      RegExp(
+        r'([a-zA-Z_$][\w$]*\s*:\s*)(?<!async\s)\bfunction\s*\(([^)]*)\)\s*\{',
+      ),
+      (m) => '${m.group(1)}async function(${m.group(2)}) {',
+    );
+    // Also await `section.content.init(...)` style calls when init was promoted to async.
+    if (rewritten.contains('init: async function')) {
+      rewritten = rewritten.replaceAllMapped(
+        RegExp(r'(?<!await\s)\b([a-zA-Z_$][\w$.]*\.init)\s*\('),
+        (m) => 'await ${m.group(1)}(',
+      );
+    }
     return rewritten;
   }
 
@@ -130,12 +222,6 @@ class LegadoJsEngine {
   static String _wrapForAsyncReturn(String script) {
     final trimmed = script.trim();
     if (trimmed.isEmpty) return '(async () => "")()';
-    // Split statements conservatively; if the script already contains a top-level
-    // `return `, wrap directly in async IIFE.
-    if (RegExp(r'(^|[;\n])\s*return\b').hasMatch(trimmed)) {
-      return '(async () => {\n$trimmed\n})()';
-    }
-    // Check last non-empty line to return its expression value when appropriate.
     final lines = trimmed
         .split('\n')
         .map((l) => l.trimRight())
@@ -143,6 +229,20 @@ class LegadoJsEngine {
         .toList();
     if (lines.isEmpty) return '(async () => "")()';
     final last = lines.last.trim();
+    if (last.startsWith('return ') || last == 'return' || last == 'return;') {
+      return '(async () => {\n$trimmed\n})()';
+    }
+    // Handle single-line scripts ending with `...; result;` (e.g. `if(...){...};result;`).
+    if (lines.length == 1) {
+      final trailingIdent = RegExp(
+        r'([\s\S]*;\s*)([a-zA-Z_$][\w$.]*)\s*;?\s*$',
+      ).firstMatch(trimmed);
+      if (trailingIdent != null) {
+        final before = trailingIdent.group(1)!;
+        final expr = trailingIdent.group(2)!;
+        return '(async () => {\n${before}return ($expr);\n})()';
+      }
+    }
     final isControl =
         last.startsWith('var ') ||
         last.startsWith('let ') ||
@@ -311,6 +411,98 @@ class LegadoJsEngine {
       };
     });
 
+    interpreter.onMessage('legado_webview', (dynamic msg) async {
+      final args = msg is List ? msg : [msg];
+      final html = args.isNotEmpty && args[0] != null ? args[0].toString() : '';
+      final rawUrl = args.length > 1 && args[1] != null
+          ? args[1].toString()
+          : '';
+      final js = args.length > 2 && args[2] != null ? args[2].toString() : '';
+      final resolvedUrl = rawUrl.isEmpty
+          ? ctx.baseUrl
+          : LegadoHttpClient.resolveUrl(ctx.baseUrl, rawUrl);
+      final wv = await LegadoWebViewClient.fetch(
+        source: ctx.source,
+        url: resolvedUrl,
+        html: html.isEmpty ? null : html,
+        js: js.isEmpty ? null : js,
+        headers: srcHeaders,
+        store: _store,
+      );
+      return wv.jsResult.isNotEmpty ? wv.jsResult : wv.html;
+    });
+
+    interpreter.onMessage('legado_webview_source', (dynamic msg) async {
+      final args = msg is List ? msg : [msg];
+      final html = args.isNotEmpty && args[0] != null ? args[0].toString() : '';
+      final rawUrl = args.length > 1 && args[1] != null
+          ? args[1].toString()
+          : '';
+      final js = args.length > 2 && args[2] != null ? args[2].toString() : '';
+      final resolvedUrl = rawUrl.isEmpty
+          ? ctx.baseUrl
+          : LegadoHttpClient.resolveUrl(ctx.baseUrl, rawUrl);
+      final wv = await LegadoWebViewClient.fetch(
+        source: ctx.source,
+        url: resolvedUrl,
+        html: html.isEmpty ? null : html,
+        js: js.isEmpty ? null : js,
+        headers: srcHeaders,
+        store: _store,
+      );
+      return wv.html;
+    });
+
+    interpreter.onMessage('legado_webview_override', (dynamic msg) async {
+      final args = msg is List ? msg : [msg];
+      final html = args.isNotEmpty && args[0] != null ? args[0].toString() : '';
+      final rawUrl = args.length > 1 && args[1] != null
+          ? args[1].toString()
+          : '';
+      final regex = args.length > 2 && args[2] != null
+          ? args[2].toString()
+          : '';
+      final resolvedUrl = rawUrl.isEmpty
+          ? ctx.baseUrl
+          : LegadoHttpClient.resolveUrl(ctx.baseUrl, rawUrl);
+      final wv = await LegadoWebViewClient.fetch(
+        source: ctx.source,
+        url: resolvedUrl,
+        html: html.isEmpty ? null : html,
+        sourceRegex: regex.isEmpty ? null : regex,
+        headers: srcHeaders,
+        store: _store,
+      );
+      return wv.overrideUrl.isNotEmpty ? wv.overrideUrl : wv.url;
+    });
+
+    interpreter.onMessage('legado_start_browser', (dynamic msg) async {
+      final args = msg is List ? msg : [msg];
+      final rawUrl = args.isNotEmpty && args[0] != null
+          ? args[0].toString()
+          : ctx.baseUrl;
+      final title = args.length > 1 && args[1] != null
+          ? args[1].toString()
+          : '';
+      final resolvedUrl = LegadoHttpClient.resolveUrl(ctx.baseUrl, rawUrl);
+      final wv = await LegadoWebViewClient.fetch(
+        source: ctx.source,
+        url: resolvedUrl,
+        title: title,
+        headers: srcHeaders,
+        interactive: true,
+        store: _store,
+      );
+      return {
+        'url': wv.url,
+        'code': wv.statusCode,
+        'body': wv.html,
+        'headers': wv.cookieHeader.isEmpty
+            ? const <String, String>{}
+            : {'set-cookie': wv.cookieHeader},
+      };
+    });
+
     interpreter.onMessage('legado_post', (dynamic msg) async {
       final args = msg is List ? msg : [msg];
       final url = args.isNotEmpty ? args[0].toString() : '';
@@ -338,6 +530,98 @@ class LegadoJsEngine {
       };
     });
 
+    interpreter.onMessage('legado_webview', (dynamic msg) async {
+      final args = msg is List ? msg : [msg];
+      final html = args.isNotEmpty && args[0] != null ? args[0].toString() : '';
+      final rawUrl = args.length > 1 && args[1] != null
+          ? args[1].toString()
+          : '';
+      final js = args.length > 2 && args[2] != null ? args[2].toString() : '';
+      final resolvedUrl = rawUrl.isEmpty
+          ? ctx.baseUrl
+          : LegadoHttpClient.resolveUrl(ctx.baseUrl, rawUrl);
+      final wv = await LegadoWebViewClient.fetch(
+        source: ctx.source,
+        url: resolvedUrl,
+        html: html.isEmpty ? null : html,
+        js: js.isEmpty ? null : js,
+        headers: srcHeaders,
+        store: _store,
+      );
+      return wv.jsResult.isNotEmpty ? wv.jsResult : wv.html;
+    });
+
+    interpreter.onMessage('legado_webview_source', (dynamic msg) async {
+      final args = msg is List ? msg : [msg];
+      final html = args.isNotEmpty && args[0] != null ? args[0].toString() : '';
+      final rawUrl = args.length > 1 && args[1] != null
+          ? args[1].toString()
+          : '';
+      final js = args.length > 2 && args[2] != null ? args[2].toString() : '';
+      final resolvedUrl = rawUrl.isEmpty
+          ? ctx.baseUrl
+          : LegadoHttpClient.resolveUrl(ctx.baseUrl, rawUrl);
+      final wv = await LegadoWebViewClient.fetch(
+        source: ctx.source,
+        url: resolvedUrl,
+        html: html.isEmpty ? null : html,
+        js: js.isEmpty ? null : js,
+        headers: srcHeaders,
+        store: _store,
+      );
+      return wv.html;
+    });
+
+    interpreter.onMessage('legado_webview_override', (dynamic msg) async {
+      final args = msg is List ? msg : [msg];
+      final html = args.isNotEmpty && args[0] != null ? args[0].toString() : '';
+      final rawUrl = args.length > 1 && args[1] != null
+          ? args[1].toString()
+          : '';
+      final regex = args.length > 2 && args[2] != null
+          ? args[2].toString()
+          : '';
+      final resolvedUrl = rawUrl.isEmpty
+          ? ctx.baseUrl
+          : LegadoHttpClient.resolveUrl(ctx.baseUrl, rawUrl);
+      final wv = await LegadoWebViewClient.fetch(
+        source: ctx.source,
+        url: resolvedUrl,
+        html: html.isEmpty ? null : html,
+        sourceRegex: regex.isEmpty ? null : regex,
+        headers: srcHeaders,
+        store: _store,
+      );
+      return wv.overrideUrl.isNotEmpty ? wv.overrideUrl : wv.url;
+    });
+
+    interpreter.onMessage('legado_start_browser', (dynamic msg) async {
+      final args = msg is List ? msg : [msg];
+      final rawUrl = args.isNotEmpty && args[0] != null
+          ? args[0].toString()
+          : ctx.baseUrl;
+      final title = args.length > 1 && args[1] != null
+          ? args[1].toString()
+          : '';
+      final resolvedUrl = LegadoHttpClient.resolveUrl(ctx.baseUrl, rawUrl);
+      final wv = await LegadoWebViewClient.fetch(
+        source: ctx.source,
+        url: resolvedUrl,
+        title: title,
+        headers: srcHeaders,
+        interactive: true,
+        store: _store,
+      );
+      return {
+        'url': wv.url,
+        'code': wv.statusCode,
+        'body': wv.html,
+        'headers': wv.cookieHeader.isEmpty
+            ? const <String, String>{}
+            : {'set-cookie': wv.cookieHeader},
+      };
+    });
+
     interpreter.onMessage('legado_head', (dynamic msg) async {
       final args = msg is List ? msg : [msg];
       final url = args.isNotEmpty ? args[0].toString() : '';
@@ -360,6 +644,98 @@ class LegadoJsEngine {
         'code': resp.statusCode,
         'body': resp.body,
         'headers': resp.headers,
+      };
+    });
+
+    interpreter.onMessage('legado_webview', (dynamic msg) async {
+      final args = msg is List ? msg : [msg];
+      final html = args.isNotEmpty && args[0] != null ? args[0].toString() : '';
+      final rawUrl = args.length > 1 && args[1] != null
+          ? args[1].toString()
+          : '';
+      final js = args.length > 2 && args[2] != null ? args[2].toString() : '';
+      final resolvedUrl = rawUrl.isEmpty
+          ? ctx.baseUrl
+          : LegadoHttpClient.resolveUrl(ctx.baseUrl, rawUrl);
+      final wv = await LegadoWebViewClient.fetch(
+        source: ctx.source,
+        url: resolvedUrl,
+        html: html.isEmpty ? null : html,
+        js: js.isEmpty ? null : js,
+        headers: srcHeaders,
+        store: _store,
+      );
+      return wv.jsResult.isNotEmpty ? wv.jsResult : wv.html;
+    });
+
+    interpreter.onMessage('legado_webview_source', (dynamic msg) async {
+      final args = msg is List ? msg : [msg];
+      final html = args.isNotEmpty && args[0] != null ? args[0].toString() : '';
+      final rawUrl = args.length > 1 && args[1] != null
+          ? args[1].toString()
+          : '';
+      final js = args.length > 2 && args[2] != null ? args[2].toString() : '';
+      final resolvedUrl = rawUrl.isEmpty
+          ? ctx.baseUrl
+          : LegadoHttpClient.resolveUrl(ctx.baseUrl, rawUrl);
+      final wv = await LegadoWebViewClient.fetch(
+        source: ctx.source,
+        url: resolvedUrl,
+        html: html.isEmpty ? null : html,
+        js: js.isEmpty ? null : js,
+        headers: srcHeaders,
+        store: _store,
+      );
+      return wv.html;
+    });
+
+    interpreter.onMessage('legado_webview_override', (dynamic msg) async {
+      final args = msg is List ? msg : [msg];
+      final html = args.isNotEmpty && args[0] != null ? args[0].toString() : '';
+      final rawUrl = args.length > 1 && args[1] != null
+          ? args[1].toString()
+          : '';
+      final regex = args.length > 2 && args[2] != null
+          ? args[2].toString()
+          : '';
+      final resolvedUrl = rawUrl.isEmpty
+          ? ctx.baseUrl
+          : LegadoHttpClient.resolveUrl(ctx.baseUrl, rawUrl);
+      final wv = await LegadoWebViewClient.fetch(
+        source: ctx.source,
+        url: resolvedUrl,
+        html: html.isEmpty ? null : html,
+        sourceRegex: regex.isEmpty ? null : regex,
+        headers: srcHeaders,
+        store: _store,
+      );
+      return wv.overrideUrl.isNotEmpty ? wv.overrideUrl : wv.url;
+    });
+
+    interpreter.onMessage('legado_start_browser', (dynamic msg) async {
+      final args = msg is List ? msg : [msg];
+      final rawUrl = args.isNotEmpty && args[0] != null
+          ? args[0].toString()
+          : ctx.baseUrl;
+      final title = args.length > 1 && args[1] != null
+          ? args[1].toString()
+          : '';
+      final resolvedUrl = LegadoHttpClient.resolveUrl(ctx.baseUrl, rawUrl);
+      final wv = await LegadoWebViewClient.fetch(
+        source: ctx.source,
+        url: resolvedUrl,
+        title: title,
+        headers: srcHeaders,
+        interactive: true,
+        store: _store,
+      );
+      return {
+        'url': wv.url,
+        'code': wv.statusCode,
+        'body': wv.html,
+        'headers': wv.cookieHeader.isEmpty
+            ? const <String, String>{}
+            : {'set-cookie': wv.cookieHeader},
       };
     });
 
@@ -406,6 +782,16 @@ class LegadoJsEngine {
           ? ctx.content
           : (ctx.result?.toString() ?? '');
       return _queryList?.call(rule, doc, ctx.baseUrl, isUrl) ?? const [];
+    });
+
+    interpreter.onMessage('legado_get_elements', (dynamic msg) {
+      final args = msg is List ? msg : [msg];
+      var rule = args[0].toString().trim();
+      if (rule.startsWith('@@')) rule = rule.substring(2).trim();
+      final doc = ctx.content.isNotEmpty
+          ? ctx.content
+          : (ctx.result?.toString() ?? '');
+      return _queryElements?.call(rule, doc, ctx.baseUrl) ?? const [];
     });
 
     // ── Crypto & encoding channels ───────────────────────────────────────────
@@ -718,16 +1104,52 @@ class LegadoJsEngine {
 
   static const String _legadoBootstrapJs = r'''
 function _wrapResponse(r) {
+  const hdrs = (r && r.headers) ? r.headers : {};
   return {
     body: () => (r && r.body != null ? String(r.body) : ''),
     url: () => (r && r.url != null ? String(r.url) : ''),
     code: () => (r && r.code != null ? Number(r.code) : 0),
-    headers: () => (r && r.headers ? r.headers : {}),
+    headers: () => hdrs,
+    header: (name) => {
+      const target = String(name || '').toLowerCase();
+      for (const k in hdrs) {
+        if (String(k).toLowerCase() === target) return String(hdrs[k]);
+      }
+      return '';
+    },
+    cookie: (name) => {
+      const sc = hdrs['set-cookie'] || hdrs['Set-Cookie'] || '';
+      const target = String(name || '');
+      const m = String(sc).match(new RegExp('(?:^|[;,\\s])' + target + '=([^;\\s,]+)'));
+      return m ? m[1] : '';
+    },
     raw: () => r
   };
 }
 
-const java = {
+function _wrapElement(html) {
+  const s = String(html ?? '');
+  return {
+    toString: () => s,
+    valueOf: () => s,
+    html: () => s,
+    outerHtml: () => s,
+    text: () => s.replace(/<[^>]+>/g, ''),
+    attr: (name) => {
+      const re = new RegExp(String(name) + '\\s*=\\s*["\']([^"\']*)["\']', 'i');
+      const m = s.match(re);
+      return m ? m[1] : '';
+    }
+  };
+}
+
+function _wrapElements(arr) {
+  const wrapped = (arr || []).map(_wrapElement);
+  wrapped.toArray = () => wrapped;
+  return wrapped;
+}
+
+var java = {
   ajax: async (url) => await sendMessageAsync('legado_ajax', String(url)),
   ajaxAll: async (urls) => {
     const list = await sendMessageAsync('legado_ajax_all', Array.isArray(urls) ? urls : [urls]);
@@ -737,13 +1159,18 @@ const java = {
   __httpGet: async (url, header) => _wrapResponse(await sendMessageAsync('legado_connect', String(url), header || null)),
   post: async (url, body, header) => _wrapResponse(await sendMessageAsync('legado_post', String(url), body != null ? String(body) : '', header || null)),
   head: async (url, header) => _wrapResponse(await sendMessageAsync('legado_head', String(url), header || null)),
-  webView: async (html, url, js) => await sendMessageAsync('legado_ajax', String(url || '')),
+  webView: async (html, url, js) => await sendMessageAsync('legado_webview', html != null ? String(html) : '', url != null ? String(url) : '', js != null ? String(js) : ''),
+  webViewGetSource: async (html, url, js) => await sendMessageAsync('legado_webview_source', html != null ? String(html) : '', url != null ? String(url) : '', js != null ? String(js) : ''),
+  webViewGetOverrideUrl: async (html, url, js) => await sendMessageAsync('legado_webview_override', html != null ? String(html) : '', url != null ? String(url) : '', js != null ? String(js) : ''),
+  startBrowser: async (url, title) => _wrapResponse(await sendMessageAsync('legado_start_browser', String(url || baseUrl), title != null ? String(title) : '')),
+  startBrowserAwait: async (url, title) => _wrapResponse(await sendMessageAsync('legado_start_browser', String(url || baseUrl), title != null ? String(title) : '')),
   put: (k, v) => sendMessage('legado_put_var', String(k), v != null ? String(v) : ''),
   get: (k) => sendMessage('legado_get_var', String(k)),
   setContent: (c, u) => sendMessage('legado_set_content', c != null ? String(c) : '', u != null ? String(u) : ''),
   getString: (rule, isUrl) => sendMessage('legado_get_string', String(rule), !!isUrl),
   getStringList: (rule, isUrl) => sendMessage('legado_get_string_list', String(rule), !!isUrl),
-  getElements: (rule) => sendMessage('legado_get_string_list', String(rule), false),
+  getElements: (rule) => _wrapElements(sendMessage('legado_get_elements', String(rule))),
+  getElement: (rule) => _wrapElements(sendMessage('legado_get_elements', String(rule))),
   base64Encode: (s, flags) => sendMessage('legado_base64_encode', String(s ?? '')),
   base64Decode: (s, flags) => sendMessage('legado_base64_decode', String(s ?? '')),
   hexDecodeToString: (s) => sendMessage('legado_hex_decode', String(s ?? '')),
@@ -770,19 +1197,19 @@ const java = {
   s2t: (s) => String(s ?? '')
 };
 
-const cookie = {
+var cookie = {
   getCookie: (url, key) => sendMessage('legado_cookie_get', String(url || ''), key != null ? String(key) : null),
   setCookie: (url, ck) => sendMessage('legado_cookie_set', String(url || ''), String(ck || '')),
   removeCookie: (url) => sendMessage('legado_cookie_remove', String(url || ''))
 };
 
-const cache = {
+var cache = {
   get: (k) => sendMessage('legado_cache_get', String(k)),
   put: (k, v, ttl) => sendMessage('legado_cache_put', String(k), v != null ? String(v) : '', Number(ttl || 0)),
   delete: (k) => sendMessage('legado_cache_delete', String(k))
 };
 
-const source = {
+var source = {
   getKey: () => sendMessage('legado_source_op', 'getKey'),
   getVariable: () => sendMessage('legado_source_op', 'getVariable'),
   setVariable: (v) => sendMessage('legado_source_op', 'setVariable', v != null ? String(v) : ''),
@@ -792,7 +1219,7 @@ const source = {
   getLoginInfoMap: () => sendMessage('legado_source_op', 'getLoginHeaderMap')
 };
 
-const book = {
+var book = {
   get origin() { return source.getKey(); },
   get name() { return sendMessage('legado_book_op', 'get', 'name'); },
   get author() { return sendMessage('legado_book_op', 'get', 'author'); },
@@ -802,7 +1229,7 @@ const book = {
   getVariable: (k) => sendMessage('legado_book_op', 'getVar', String(k))
 };
 
-const chapter = {
+var chapter = {
   get title() { return sendMessage('legado_chapter_op', 'title'); },
   get url() { return sendMessage('legado_chapter_op', 'url'); },
   get index() { return Number(sendMessage('legado_chapter_op', 'index') || 0); }

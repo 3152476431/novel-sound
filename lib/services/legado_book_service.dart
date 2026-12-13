@@ -209,15 +209,37 @@ class LegadoBookService {
     int page = 1,
   }) async {
     var template = rawTemplate.trim();
-    if (template.startsWith('@js:') || template.startsWith('<js>')) {
-      final jsCode = template.startsWith('@js:')
-          ? template.substring(4)
-          : template.replaceAll(
-              RegExp(r'^<js>|</js>$', caseSensitive: false),
-              '',
-            );
-      final res = await _js.eval(jsCode, ctx);
+    if (template.startsWith('@js:')) {
+      final res = await _js.eval(template.substring(4), ctx);
       template = res?.toString().trim() ?? '';
+    } else if (RegExp(
+      r'<js>[\s\S]*?</js>',
+      caseSensitive: false,
+    ).hasMatch(template)) {
+      // Support `<js>...</js>/search/?keyword={{key}}` prefix blocks
+      // (used by community sources such as hetushu for startBrowserAwait).
+      final matches = RegExp(
+        r'<js>([\s\S]*?)</js>',
+        caseSensitive: false,
+      ).allMatches(template).toList();
+      final sb = StringBuffer();
+      var cursor = 0;
+      for (final m in matches) {
+        sb.write(template.substring(cursor, m.start));
+        final jsBody = (m.group(1) ?? '').trim();
+        if (jsBody.isNotEmpty) {
+          final res = await _js.eval(jsBody, ctx);
+          final trailing = template.substring(m.end).trim();
+          if (res != null &&
+              res.toString().trim().isNotEmpty &&
+              trailing.isEmpty) {
+            sb.write(res.toString().trim());
+          }
+        }
+        cursor = m.end;
+      }
+      sb.write(template.substring(cursor));
+      template = sb.toString().trim();
     } else if (template.contains('{{') && template.contains('}}')) {
       // Evaluate JS expressions inside `{{...}}` while preserving `{{key}}` /
       // `{{page}}` so URL charset encoding works properly.
@@ -470,33 +492,29 @@ class LegadoBookService {
       if (inited.isNotEmpty) body = inited;
     }
 
+    Future<String> safeEval(String r, {bool isUrl = false}) async {
+      if (r.trim().isEmpty) return '';
+      try {
+        return await _rules.evalString(
+          r,
+          content: body,
+          ctx: ctx,
+          isUrl: isUrl,
+        );
+      } catch (_) {
+        return '';
+      }
+    }
+
     return book.copyWith(
-      name: await _rules.evalString(rule.name, content: body, ctx: ctx),
-      author: await _rules.evalString(rule.author, content: body, ctx: ctx),
-      intro: await _rules.evalString(rule.intro, content: body, ctx: ctx),
-      kind: await _rules.evalString(rule.kind, content: body, ctx: ctx),
-      lastChapter: await _rules.evalString(
-        rule.lastChapter,
-        content: body,
-        ctx: ctx,
-      ),
-      coverUrl: await _rules.evalString(
-        rule.coverUrl,
-        content: body,
-        ctx: ctx,
-        isUrl: true,
-      ),
-      wordCount: await _rules.evalString(
-        rule.wordCount,
-        content: body,
-        ctx: ctx,
-      ),
-      tocUrl: await _rules.evalString(
-        rule.tocUrl,
-        content: body,
-        ctx: ctx,
-        isUrl: true,
-      ),
+      name: await safeEval(rule.name),
+      author: await safeEval(rule.author),
+      intro: await safeEval(rule.intro),
+      kind: await safeEval(rule.kind),
+      lastChapter: await safeEval(rule.lastChapter),
+      coverUrl: await safeEval(rule.coverUrl, isUrl: true),
+      wordCount: await safeEval(rule.wordCount),
+      tocUrl: await safeEval(rule.tocUrl, isUrl: true),
     );
   }
 
@@ -566,6 +584,9 @@ class LegadoBookService {
           isUrl: true,
         );
         if (title.isEmpty) continue;
+        if (rule.chapterUrl.trim().isNotEmpty && url.isEmpty) {
+          continue;
+        }
         final resolvedUrl = url.isNotEmpty ? url : resp.url;
         chapters.add(
           LegadoChapterItem(
@@ -629,7 +650,21 @@ class LegadoBookService {
           'index': chapter.index,
         },
       );
-      final spec = await _prepareRequestSpec(nextUrl, source: source, ctx: ctx);
+      var spec = await _prepareRequestSpec(nextUrl, source: source, ctx: ctx);
+      if (!spec.useWebView &&
+          (rule.webJs.trim().isNotEmpty ||
+              rule.sourceRegex.trim().isNotEmpty)) {
+        spec = LegadoRequestSpec(
+          url: spec.url,
+          method: spec.method,
+          body: spec.body,
+          headers: spec.headers,
+          charsetName: spec.charsetName,
+          useWebView: true,
+          webJs: rule.webJs.trim(),
+          sourceRegex: rule.sourceRegex.trim(),
+        );
+      }
       final resp = await _http.send(spec, source: source);
       ctx.baseUrl = resp.url;
       ctx.content = resp.body;

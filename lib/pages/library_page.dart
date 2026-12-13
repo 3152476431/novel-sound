@@ -30,6 +30,7 @@ import '../services/connectivity_status.dart';
 import '../services/desktop_platform.dart';
 import '../services/imported_book_store.dart';
 import '../services/last_read_launcher.dart';
+import '../services/legado_reader_bridge.dart';
 import '../services/platform_capabilities.dart';
 import '../services/haptic_preferences.dart';
 import '../services/library_store.dart';
@@ -45,12 +46,15 @@ import '../widgets/home/home_chip.dart';
 import '../widgets/home/home_design.dart';
 import '../widgets/root_back_coordinator.dart';
 import '../widgets/shelf/book_collection_tiles.dart';
+import '../widgets/shelf/shelf_book_edit_sheet.dart';
 import '../widgets/shelf/shelf_collection_view.dart';
 import '../widgets/shelf/shelf_design.dart';
 import '../widgets/shelf/shelf_empty.dart';
+import '../widgets/shelf/shelf_group_strip.dart';
 import '../widgets/shelf/shelf_groups_sheet.dart';
 import '../widgets/shelf/shelf_kind_filter.dart';
 import '../widgets/shelf/shelf_performance_scope.dart';
+import '../widgets/shelf/shelf_search_bar.dart';
 import '../widgets/tab_swipe_area.dart';
 import '../widgets/sliding_tab_indicator.dart';
 import '../widgets/wenku/archive_shelf.dart';
@@ -350,6 +354,10 @@ mixin _LibraryPageStateBase on State<LibraryPage>, WidgetsBindingObserver {
   /// video 短剧 / manju 漫剧 / audio 听书。书架 tab 收全部条目,
   /// 「收藏」tab 仍是视频源的独立视图。
   String? _shelfKindFilter;
+  bool _shelfSearchOpen = false;
+  String _shelfSearchQuery = '';
+  final TextEditingController _shelfSearchController = TextEditingController();
+  final FocusNode _shelfSearchFocusNode = FocusNode();
   bool _visible = false;
   final Map<String, int> _latestChapterCounts = {};
   final _updateChecks = UpdateCheckGate();
@@ -697,6 +705,8 @@ mixin _LibraryPageStateBase on State<LibraryPage>, WidgetsBindingObserver {
     _shelfDirectReader.removeListener(_storeChanged);
     _backCoordinator?.removeBlocker(_editBackBlocker);
     _backCoordinator = null;
+    _shelfSearchController.dispose();
+    _shelfSearchFocusNode.dispose();
     super.dispose();
   }
 }
