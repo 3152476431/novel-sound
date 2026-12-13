@@ -285,7 +285,7 @@ class TextReplacementsBackup {
     this.rules = const <TextReplacementRule>[],
   });
 
-  static const maxRules = 500;
+  static const maxRules = 5000;
 
   final bool enabled;
   final List<TextReplacementRule> rules;

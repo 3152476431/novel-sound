@@ -3,7 +3,6 @@ import 'package:material_ui/material_ui.dart';
 import '../pages/legado_book_pages.dart';
 import '../pages/legado_source_manager_page.dart';
 import '../pages/plugin_manager_page.dart';
-import '../pages/plugin_store_page.dart';
 import '../services/legado_source_store.dart';
 import '../services/plugin_manager.dart';
 
@@ -154,27 +153,6 @@ Future<void> showBookSourceSwitcherSheet(BuildContext context) async {
                                 },
                                 icon: const Icon(Icons.code, size: 17),
                                 label: const Text('Legado 书源'),
-                              ),
-                              TextButton.icon(
-                                onPressed: () {
-                                  Navigator.pop(sheetCtx);
-                                  Navigator.push(
-                                    context,
-                                    MaterialPageRoute<void>(
-                                      builder: (_) => PluginStorePage(
-                                        onInstallZip: (zipPath) async {
-                                          await PluginManager.instance
-                                              .installZip(zipPath);
-                                        },
-                                      ),
-                                    ),
-                                  );
-                                },
-                                icon: const Icon(
-                                  Icons.storefront_outlined,
-                                  size: 17,
-                                ),
-                                label: const Text('插件商店'),
                               ),
                               TextButton.icon(
                                 onPressed: () {
@@ -340,7 +318,7 @@ Future<void> showBookSourceSwitcherSheet(BuildContext context) async {
                         Padding(
                           padding: const EdgeInsets.symmetric(vertical: 10),
                           child: Text(
-                            '暂无已启用的 WASM 书源插件，可从「插件商店」安装或「插件管理」手动导入 ZIP。',
+                            '暂无已启用的 WASM 书源插件，可前往「插件管理」恢复默认官方插件或手动导入 ZIP。',
                             style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
                               color: cs.onSurfaceVariant,
                             ),

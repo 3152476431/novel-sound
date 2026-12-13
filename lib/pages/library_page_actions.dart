@@ -53,6 +53,232 @@ mixin _LibraryPageActions on _LibraryPageStateBase {
     if (tab == 0) unawaited(_refreshUpdates());
   }
 
+  void _toggleShelfSearch() {
+    setState(() {
+      if (_shelfSearchOpen) {
+        _shelfSearchOpen = false;
+        _shelfSearchQuery = '';
+        _shelfSearchController.clear();
+        _shelfSearchFocusNode.unfocus();
+      } else {
+        _shelfSearchOpen = true;
+      }
+    });
+    if (_shelfSearchOpen) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _shelfSearchOpen) _shelfSearchFocusNode.requestFocus();
+      });
+    }
+  }
+
+  void _updateShelfSearch(String query) {
+    if (_shelfSearchQuery == query) return;
+    setState(() => _shelfSearchQuery = query);
+  }
+
+  void _clearShelfSearch() {
+    _shelfSearchController.clear();
+    setState(() => _shelfSearchQuery = '');
+  }
+
+  Future<void> _selectCategory(String category) async {
+    await _persist(
+      () => ShelfViewStore.instance.setCategoryOf(_scope, category),
+      message: '分类已更新，但未能保存',
+    );
+  }
+
+  bool get _hasShelfSearch => _shelfSearchQuery.trim().isNotEmpty;
+
+  String? _groupNameForKey(String contentKey) {
+    final store = ShelfGroupStore.instance;
+    if (!store.isReady) return null;
+    final group = store.groupOfKey(contentKey);
+    if (group == ShelfCategory.unfiled) return null;
+    return store.nameOf(group);
+  }
+
+  bool get _allSelectedPinned {
+    final selected = _selectedShelfEntries;
+    return selected.isNotEmpty && selected.every((entry) => entry.pinned);
+  }
+
+  List<_ShelfEntry> get _selectedShelfEntries {
+    final source = _tab == 2 ? _collection : _shelf;
+    return [
+      for (final entry in source)
+        if (_selected.contains(entry.selectionKey)) entry,
+    ];
+  }
+
+  Future<void> _togglePinSelected() async {
+    final selected = _selectedShelfEntries;
+    if (selected.isEmpty) return;
+    final pin = !selected.every((entry) => entry.pinned);
+    final keys = [for (final entry in selected) ShelfStore.keyOf(entry.item)];
+    try {
+      await ShelfStore.instance.setPinnedKeys(keys, pinned: pin);
+      if (!mounted) return;
+      _exitEdit();
+      _showSnack(
+        pin ? '已置顶 ${selected.length} 本' : '已取消置顶 ${selected.length} 本',
+      );
+    } catch (_) {
+      if (mounted) _showSnack('更新置顶状态失败，请重试');
+    }
+  }
+
+  Future<void> _togglePinSingle(_ShelfEntry entry) async {
+    try {
+      final pinned = await ShelfStore.instance.togglePin(entry.item);
+      if (mounted) {
+        _showSnack(pinned ? '已置顶《${entry.title}》' : '已取消置顶《${entry.title}》');
+      }
+    } catch (_) {
+      if (mounted) _showSnack('更新置顶状态失败，请重试');
+    }
+  }
+
+  Future<void> _editSelectedBookInfo() async {
+    final selected = _selectedShelfEntries;
+    if (selected.length != 1) return;
+    final target = selected.single;
+    _exitEdit();
+    await _editBookInfo(target);
+  }
+
+  Future<void> _editBookInfo(_ShelfEntry entry) async {
+    final record =
+        ShelfStore.instance.recordOf(entry.item) ?? entry.toShelfRecord();
+    try {
+      final saved = await showShelfBookEditSheet(context, record: record);
+      if (saved && mounted) {
+        _load();
+        _showSnack('已保存书籍信息');
+      }
+    } catch (error) {
+      if (mounted) {
+        _showSnack(error is FormatException ? error.message : '保存失败，请重试');
+      }
+    }
+  }
+
+  Future<void> _openBookQuickActions(_ShelfEntry entry) async {
+    if (_editing || _tab == 1) return;
+    final groupName = _groupNameForKey(entry.contentKey);
+    final action = await showShelfBookQuickActions(
+      context,
+      item: entry.item,
+      pinned: entry.pinned,
+      groupName: groupName,
+    );
+    if (!mounted || action == null) return;
+    switch (action) {
+      case ShelfQuickAction.pinToggle:
+        await _togglePinSingle(entry);
+      case ShelfQuickAction.editInfo:
+        await _editBookInfo(entry);
+      case ShelfQuickAction.moveCategory:
+        await _moveSingleToCategory(entry);
+      case ShelfQuickAction.remove:
+        await _removeSingleFromShelf(entry);
+    }
+  }
+
+  Future<void> _moveSingleToCategory(_ShelfEntry entry) async {
+    final store = ShelfGroupStore.instance;
+    if (!store.isReady) {
+      _showSnack('分类暂不可用，请稍后再试');
+      return;
+    }
+    final category = await chooseShelfCategory(
+      context,
+      store: store,
+      selected: store.groupOfKey(entry.contentKey),
+      reduceMotion: _reduceMotion,
+    );
+    if (!mounted || category == null) return;
+    try {
+      await store.assignKeys([entry.contentKey], category);
+      if (mounted) _showSnack('已移至「${store.nameOf(category)}」');
+    } catch (error) {
+      if (mounted) {
+        _showSnack(error is FormatException ? error.message : '移动分类失败，请重试');
+      }
+    }
+  }
+
+  Future<void> _removeSingleFromShelf(_ShelfEntry entry) async {
+    setState(() {
+      _selected
+        ..clear()
+        ..add(entry.selectionKey);
+    });
+    await _removeFromShelf();
+  }
+
+  Widget _buildShelfGroupStrip(int tab) {
+    final store = ShelfGroupStore.instance;
+    if (tab != 0 ||
+        _editing ||
+        !store.isReady ||
+        (store.groups.isEmpty && _shelf.isEmpty)) {
+      return const SizedBox.shrink();
+    }
+    final counts = <String, int>{};
+    var unfiledCount = 0;
+    for (final entry in _shelf) {
+      if (!DramaFeaturePreferences.allowsKind(entry.item.kind)) continue;
+      final group = store.groupOfKey(entry.contentKey);
+      if (group == ShelfCategory.unfiled) {
+        unfiledCount++;
+      } else {
+        counts[group] = (counts[group] ?? 0) + 1;
+      }
+    }
+    final total = _shelf
+        .where((e) => DramaFeaturePreferences.allowsKind(e.item.kind))
+        .length;
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: ShelfGroupStrip(
+        selected: _categoryForTab(tab),
+        groups: store.groups,
+        counts: counts,
+        totalCount: total,
+        unfiledCount: unfiledCount,
+        onSelect: _selectCategory,
+        onManage: _openCategorySheet,
+      ),
+    );
+  }
+
+  Widget _buildShelfSearchBar(int tab) {
+    if (_editing || tab == 1) return const SizedBox.shrink();
+    return ShelfSearchBar(
+      visible: _shelfSearchOpen,
+      controller: _shelfSearchController,
+      focusNode: _shelfSearchFocusNode,
+      onChanged: _updateShelfSearch,
+      onClear: _clearShelfSearch,
+      onClose: _toggleShelfSearch,
+    );
+  }
+
+  Widget? _itemActionButton(_ShelfEntry entry) {
+    if (_editing || _tab == 1) return null;
+    final palette = HomePalette.of(context);
+    return IconButton(
+      key: Key('shelf-item-actions-${entry.contentKey}'),
+      tooltip: '书籍操作',
+      onPressed: () => unawaited(_openBookQuickActions(entry)),
+      visualDensity: VisualDensity.compact,
+      constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+      padding: EdgeInsets.zero,
+      icon: Icon(Icons.more_vert, size: 18, color: palette.muted),
+    );
+  }
+
   void _showSnack(String message) {
     if (!mounted) return;
     ScaffoldMessenger.of(
@@ -158,6 +384,13 @@ mixin _LibraryPageActions on _LibraryPageStateBase {
     if (mounted && _tab == 2) setState(() => _collectionFilter = null);
     if (mounted && _tab == 0 && _shelfKindFilter != null) {
       setState(() => _shelfKindFilter = null);
+    }
+    if (mounted && (_shelfSearchQuery.isNotEmpty || _shelfSearchOpen)) {
+      _shelfSearchController.clear();
+      setState(() {
+        _shelfSearchQuery = '';
+        _shelfSearchOpen = false;
+      });
     }
   }
 
@@ -370,6 +603,8 @@ mixin _LibraryPageActions on _LibraryPageStateBase {
           category: category,
           facts: facts,
           categories: store,
+          searchQuery: _shelfSearchQuery,
+          groupNameOf: _groupNameForKey,
         );
       default:
         return ShelfProjection.apply(
@@ -388,6 +623,8 @@ mixin _LibraryPageActions on _LibraryPageStateBase {
           category: category,
           facts: facts,
           categories: store,
+          searchQuery: _shelfSearchQuery,
+          groupNameOf: _groupNameForKey,
         );
     }
   }
@@ -519,14 +756,8 @@ mixin _LibraryPageActions on _LibraryPageStateBase {
         if (_selected.contains(entry.selectionKey)) entry,
     ];
     if (selected.isEmpty) return;
-    // 撤销要按原 addedAt 恢复：移出前把 ShelfRecord 快照留在闭包里。
-    final records = [
-      for (final entry in selected)
-        ShelfRecord(
-          item: entry.item,
-          addedAt: DateTime.fromMillisecondsSinceEpoch(entry.addedAt),
-        ),
-    ];
+    // 撤销要按原 addedAt / pinnedAt / note / editedFields 恢复：移出前把 ShelfRecord 快照留在闭包里。
+    final records = [for (final entry in selected) entry.toShelfRecord()];
     final keys = [for (final entry in selected) ShelfStore.keyOf(entry.item)];
     final localEntries = [
       for (final entry in selected)

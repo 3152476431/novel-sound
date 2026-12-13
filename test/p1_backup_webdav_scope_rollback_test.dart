@@ -517,4 +517,121 @@ void main() {
       await tester.pump();
     },
   );
+
+  test(
+    'backup restore and snapshot rollback preserve P1-1 (>50 legado rules), P1-3 (pinned/edited shelf), and P1-5 (portable TTS prefs)',
+    () async {
+      // Seed P1-3 pinned & edited shelf record.
+      final pinnedItem = _item('901', '置顶改名书');
+      await ShelfStore.instance.add(pinnedItem);
+      await ShelfStore.instance.updateRecord(
+        ShelfRecord(
+          item: pinnedItem,
+          addedAt: DateTime.fromMillisecondsSinceEpoch(1700000000000),
+          pinnedAt: 1700000500000,
+          note: '精校备注',
+          editedFields: const {'title', 'author'},
+        ),
+      );
+
+      // Seed P1-1: 60 rules (>50) with full Legado fields.
+      final sixtyRules = [
+        for (var i = 0; i < 60; i++)
+          TextReplacementRule(
+            id: 'legado_rule_$i',
+            name: '规则$i',
+            group: i.isEven ? '净化' : '朗读',
+            pattern: '旧词$i',
+            replacement: '新词$i',
+            isRegex: false,
+            enabled: true,
+            order: i,
+            scope: '置顶改名书',
+            excludeScope: '排除书',
+            scopeTitle: i == 0,
+            scopeContent: true,
+            scopeTts: i.isOdd,
+            crossParagraph: i == 1,
+          ),
+      ];
+      await TextReplacementStore.instance.save(
+        enabled: true,
+        rules: sixtyRules,
+      );
+
+      // Seed P1-5 TTS prefs (portable rate/pitch + device-specific voice).
+      final sp = await SharedPreferences.getInstance();
+      await sp.setDouble('system_tts_rate', 1.6);
+      await sp.setDouble('system_tts_pitch', 1.25);
+      await sp.setString('system_tts_voice', 'zh-CN-local-voice');
+
+      final snapshots = BackupSnapshotStore(
+        supportDirectoryProvider: () async => tempDir,
+      );
+      final service = LibraryBackupService(snapshotStore: snapshots);
+
+      // Capture full portable backup (should include all 60 rules, pinned record, portable TTS rate/pitch, NOT voice).
+      final exported = await service.capture(
+        includeAi: false,
+        includeReadingMarks: true,
+        includeStats: true,
+        includeReplacements: true,
+        includeThemes: true,
+        includeSettings: true,
+      );
+      final decoded = LibraryBackup.decode(exported.encode());
+      expect(decoded.shelf, hasLength(1));
+      expect(decoded.shelf.first.pinnedAt, 1700000500000);
+      expect(decoded.shelf.first.note, '精校备注');
+      expect(decoded.shelf.first.editedFields, {'title', 'author'});
+      expect(decoded.textReplacements?.rules, hasLength(60));
+      expect(decoded.textReplacements?.rules[0].scopeTitle, isTrue);
+      expect(decoded.textReplacements?.rules[1].crossParagraph, isTrue);
+      expect(decoded.textReplacements?.rules[1].scopeTts, isTrue);
+      expect(decoded.settings?.values['system_tts_rate'], 1.6);
+      expect(decoded.settings?.values['system_tts_pitch'], 1.25);
+      expect(decoded.settings?.values.containsKey('system_tts_voice'), isFalse);
+
+      // Capture pre-restore snapshot, then restore a different backup (mutating all stores), then roll back.
+      final snapBefore = await snapshots.capture(reason: '共存回滚校验');
+      await ShelfStore.instance.clear();
+      await TextReplacementStore.instance.save(enabled: false, rules: const []);
+      await sp.setDouble('system_tts_rate', 0.8);
+      await sp.setDouble('system_tts_pitch', 0.7);
+
+      // Restore decoded backup into empty stores: all 60 rules & pinned shelf must merge cleanly without 50-rule truncation.
+      await service.restore(decoded, captureSnapshot: false);
+      expect(ShelfStore.instance.records().single.pinnedAt, 1700000500000);
+      expect(ShelfStore.instance.records().single.note, '精校备注');
+      expect(TextReplacementStore.instance.snapshot.rules, hasLength(60));
+      expect(
+        TextReplacementStore.instance.snapshot.rules.last.id,
+        'legado_rule_59',
+      );
+
+      // Mutate again, then roll back via snapshot: pinnedAt, note, editedFields, 60 rules, and TTS rate/pitch must all revert!
+      await ShelfStore.instance.add(_item('999', '临时书'));
+      await ShelfStore.instance.togglePin(pinnedItem);
+      await TextReplacementStore.instance.save(enabled: false, rules: const []);
+      await sp.setDouble('system_tts_rate', 2.4);
+
+      await snapshots.rollback(snapBefore.id);
+      final rolledRecords = ShelfStore.instance.records();
+      expect(rolledRecords, hasLength(1));
+      expect(rolledRecords.single.item.id, '901');
+      expect(rolledRecords.single.pinnedAt, 1700000500000);
+      expect(rolledRecords.single.note, '精校备注');
+      expect(rolledRecords.single.editedFields, {'title', 'author'});
+      expect(TextReplacementStore.instance.snapshot.rules, hasLength(60));
+      expect(TextReplacementStore.instance.snapshot.rules[0].group, '净化');
+      expect(
+        TextReplacementStore.instance.snapshot.rules[1].crossParagraph,
+        isTrue,
+      );
+      expect(sp.getDouble('system_tts_rate'), 1.6);
+      expect(sp.getDouble('system_tts_pitch'), 1.25);
+      // Device-specific voice remains untouched by portable rollback.
+      expect(sp.getString('system_tts_voice'), 'zh-CN-local-voice');
+    },
+  );
 }

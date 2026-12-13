@@ -2,7 +2,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../services/reader_preferences.dart';
 import '../reader_scroll_mode_setting.dart';
+import '../reader_theme.dart';
 import 'reader_settings_widgets.dart';
+import 'reader_turn_preview.dart';
 
 /// 翻页与滚动跨章共用上游设置行；分页时不显示跨章选项。
 class ReaderTurnSettings extends StatelessWidget {
@@ -16,18 +18,45 @@ class ReaderTurnSettings extends StatelessWidget {
   final ValueChanged<ReaderPreferences> onChanged;
 
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      _turnRow(),
-      if (value.pageMode == ReaderPageMode.scroll)
-        ReaderScrollModeSetting(
-          value: value.scrollChapterMode,
-          onChanged: (mode) =>
-              onChanged(value.copyWith(scrollChapterMode: mode)),
+  Widget build(BuildContext context) {
+    final preset = ReaderSettingsTheme.of(context);
+    final paperOverridden = preset != value.themePreset;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _turnRow(),
+        ReaderSettingsRow(
+          label: '特效',
+          child: ReaderSettingsChipRow(
+            children: [
+              for (final style in ReaderPageTurnStyle.shaderStyles)
+                ReaderSettingsChip(
+                  key: ValueKey('reader-turn-${style.name}'),
+                  label: style.label,
+                  selected:
+                      value.pageMode == ReaderPageMode.paged &&
+                      !value.instantSwipeTurn &&
+                      value.pageTurnStyle == style,
+                  onTap: () => _selectPagedStyle(style),
+                ),
+            ],
+          ),
         ),
-    ],
-  );
+        ReaderTurnPreview(
+          value: value,
+          eink: preset.isEink,
+          backgroundColor: paperOverridden ? preset.backgroundColor : null,
+          textColor: paperOverridden ? preset.textColor : null,
+        ),
+        if (value.pageMode == ReaderPageMode.scroll)
+          ReaderScrollModeSetting(
+            value: value.scrollChapterMode,
+            onChanged: (mode) =>
+                onChanged(value.copyWith(scrollChapterMode: mode)),
+          ),
+      ],
+    );
+  }
 
   Widget _turnRow() {
     final paged =
@@ -56,7 +85,7 @@ class ReaderTurnSettings extends StatelessWidget {
             selected: style(ReaderPageTurnStyle.slide),
             onTap: () => _selectPagedStyle(ReaderPageTurnStyle.slide),
           ),
-          // 与偏好设置页的「翻页动画」四项对齐。墨水屏用户在这一行找不到
+          // 与偏好设置页的「翻页动画」对齐。墨水屏用户在这一行找不到
           // 无动画入口，只能去别处翻「无动画翻页」开关，反馈见 #524。
           // 选中态不受 instantSwipeTurn 影响：那个开关同样意味着零动画，
           // 此时其余样式 chip 全灭，这一项仍要亮着才对得上现状。

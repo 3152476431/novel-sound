@@ -257,13 +257,26 @@ extension _AudioCapsule on _AudioPlaybackScopeState {
     await _showListenEngineSheet(context);
   }
 
-  /// 系统朗读的三点：播放中可进朗读设置或直接切引擎，暂停时直接选引擎。
+  /// 系统朗读的三点：播放中可调速/音调/定时、进朗读设置或直接切引擎，暂停时直接选引擎。
   Future<void> _showTtsMore(BuildContext context, SystemTtsPlayback tts) async {
     if (tts.wantPlay && !tts.closed) {
+      final timerText = sleepTimerLabel(
+        atChapterEnd: tts.sleepAtChapterEnd,
+        remaining: tts.sleepRemaining,
+      );
       final action = await showHomeSheet<String>(
         context: context,
         title: '朗读选项',
         children: [
+          ListTile(
+            key: const ValueKey('capsule-more-tts-live'),
+            leading: const Icon(LucideIcons.gauge),
+            title: const Text('调速、音调与定时'),
+            subtitle: Text(
+              '语速 ${tts.rate.toStringAsFixed(1)}× · 音调 ${tts.pitch.toStringAsFixed(1)}× · $timerText',
+            ),
+            onTap: () => Navigator.pop(context, 'live'),
+          ),
           ListTile(
             key: const ValueKey('capsule-more-tts-settings'),
             leading: const Icon(LucideIcons.sliders_horizontal),
@@ -279,7 +292,9 @@ extension _AudioCapsule on _AudioPlaybackScopeState {
         ],
       );
       if (!mounted || !context.mounted) return;
-      if (action == 'settings') {
+      if (action == 'live') {
+        await showTtsLiveControlSheet(context, tts);
+      } else if (action == 'settings') {
         _openTtsSettings(context);
       } else if (action == 'engine') {
         await _showListenEngineSheet(context);

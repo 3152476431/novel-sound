@@ -441,6 +441,13 @@ class BackupSnapshotStore {
     if (record.item.seriesId != null) 'seriesId': record.item.seriesId,
     if (record.item.episodeId != null) 'episodeId': record.item.episodeId,
     'addedAt': record.addedAt.millisecondsSinceEpoch,
+    if (record.pinned) 'pinnedAt': record.pinnedAt,
+    if (record.note.isNotEmpty) 'note': record.note,
+    if (record.editedFields.isNotEmpty)
+      'editedFields': [
+        for (final field in record.editedFields)
+          if (ShelfRecord.editableFields.contains(field)) field,
+      ]..sort(),
   };
 
   static ShelfRecord? _decodeShelfRecord(Object? raw) {
@@ -476,6 +483,23 @@ class BackupSnapshotStore {
     final addedAt = added is num && added.isFinite && added >= 0
         ? DateTime.fromMillisecondsSinceEpoch(added.toInt())
         : DateTime.fromMillisecondsSinceEpoch(0);
-    return ShelfRecord(item: item, addedAt: addedAt);
+    final rawPinned = raw['pinnedAt'];
+    final pinnedAt = rawPinned is num && rawPinned.isFinite && rawPinned > 0
+        ? rawPinned.toInt()
+        : null;
+    final note = raw['note'] is String ? raw['note'] as String : '';
+    final editedFields = <String>{
+      if (raw['editedFields'] is List)
+        for (final entry in raw['editedFields'] as List)
+          if (entry is String && ShelfRecord.editableFields.contains(entry))
+            entry,
+    };
+    return ShelfRecord(
+      item: item,
+      addedAt: addedAt,
+      pinnedAt: pinnedAt,
+      note: note,
+      editedFields: editedFields,
+    );
   }
 }

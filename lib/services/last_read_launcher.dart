@@ -60,7 +60,7 @@ Future<bool> openLocalBook(
     MaterialPageRoute<void>(
       builder: (_) => ReaderPage(
         bookId: book.id,
-        title: book.title,
+        title: item.title.trim().isNotEmpty ? item.title : book.title,
         chapters: book.chapters,
         startIndex: startIndex,
         localOnly: true,

@@ -154,7 +154,7 @@ extension _ReaderPageConfiguration on _ReaderPageState {
         preset: _effectivePreset,
         status: _deviceStatus,
         bookTitle: widget.title,
-        chapterTitle: _chapter.title,
+        chapterTitle: _displayChapterTitle,
         progress: _chapterProgress(),
         chapterIndex: _index,
         chapterCount: _chapters.length,
@@ -423,13 +423,20 @@ extension _ReaderPageConfiguration on _ReaderPageState {
       ReaderPageTurnStyle.cover,
       ReaderPageTurnStyle.slide,
       ReaderPageTurnStyle.none,
+      ...ReaderPageTurnStyle.shaderStyles,
     ];
     _previewPreferences(
       index == 3
           ? _preferences.copyWith(pageMode: ReaderPageMode.scroll)
           : _preferences.copyWith(
               pageMode: ReaderPageMode.paged,
-              pageTurnStyle: styles[index == 4 ? 3 : index.clamp(0, 2)],
+              pageTurnStyle:
+                  styles[index >= 5
+                      ? index - 1
+                      : index == 4
+                      ? 3
+                      : index.clamp(0, 2)],
+              instantSwipeTurn: false,
             ),
     );
     unawaited(_savePreferences());
