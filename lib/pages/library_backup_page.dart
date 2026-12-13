@@ -583,16 +583,26 @@ class _LibraryBackupPageState extends State<LibraryBackupPage> {
         ),
       ),
       const SizedBox(height: 14),
-      SettingsEntryCard(
-        key: const ValueKey('backup-snapshots'),
-        icon: LucideIcons.clock,
-        title: '恢复前快照与回滚',
-        subtitle: '恢复或云端同步前自动生成本地压缩快照，支持一键回滚',
-        enabled: enabled,
-        onTap: () => Navigator.push(
-          context,
-          MaterialPageRoute<void>(builder: (_) => const BackupSnapshotsPage()),
-        ),
+      SettingsCard(
+        archiveDividers: false,
+        children: [
+          SettingsActionRow(
+            key: const ValueKey('backup-snapshots'),
+            icon: CupertinoIcons.clock,
+            classicIcon: LucideIcons.clock,
+            title: '恢复前快照与回滚',
+            subtitle: '恢复或云端同步前自动生成本地压缩快照，支持一键回滚',
+            enabled: enabled,
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (_) => const BackupSnapshotsPage(),
+                ),
+              );
+            },
+          ),
+        ],
       ),
       const SizedBox(height: 24),
       KeyedSubtree(

@@ -83,12 +83,11 @@ class BackupSnapshotStore {
   BackupSnapshotStore({
     Future<Directory> Function()? supportDirectoryProvider,
     this.maxSnapshots = 10,
-  }) : _supportDirectoryProvider =
-           supportDirectoryProvider ?? getApplicationSupportDirectory;
+  }) : _supportDirectoryProvider = supportDirectoryProvider;
 
   static final BackupSnapshotStore instance = BackupSnapshotStore();
 
-  final Future<Directory> Function() _supportDirectoryProvider;
+  final Future<Directory> Function()? _supportDirectoryProvider;
   final int maxSnapshots;
   final ValueNotifier<int> changes = ValueNotifier<int>(0);
   Future<void> _serial = Future<void>.value();
@@ -102,7 +101,12 @@ class BackupSnapshotStore {
   }
 
   Future<Directory> _dir() async {
-    final support = await _supportDirectoryProvider();
+    final provider = _supportDirectoryProvider;
+    if (provider == null && Platform.environment['FLUTTER_TEST'] == 'true') {
+      throw StateError('测试环境未注入快照目录');
+    }
+    final support = await (provider ?? getApplicationSupportDirectory)()
+        .timeout(const Duration(seconds: 2));
     final dir = Directory(
       '${support.path}${Platform.pathSeparator}backup_snapshots',
     );
@@ -166,6 +170,7 @@ class BackupSnapshotStore {
   Future<BackupSnapshotMeta> capture({
     required String reason,
   }) => _enqueue(() async {
+    final dir = await _dir();
     final library = LibraryStore.instance;
     final shelfStore = ShelfStore.instance;
     if (!library.isInitialized || !shelfStore.isReady) {
@@ -233,7 +238,6 @@ class BackupSnapshotStore {
     final compressed = Uint8List.fromList(gzip.encode(jsonBytes));
     final digest = sha256.convert(compressed).toString();
 
-    final dir = await _dir();
     final target = _payloadFile(dir, id);
     final tmp = File('${target.path}.tmp');
     await tmp.writeAsBytes(compressed, flush: true);
