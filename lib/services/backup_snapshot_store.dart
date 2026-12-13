@@ -80,28 +80,32 @@ class BackupSnapshotMeta {
 /// Captures full local library/shelf/stats/groups/marks/rules/themes/allowlisted
 /// settings (never credentials, tokens, passwords, or API keys).
 class BackupSnapshotStore {
-  BackupSnapshotStore({
-    Future<Directory> Function()? supportDirectoryProvider,
-    this.maxSnapshots = 10,
-  }) : _supportDirectoryProvider = supportDirectoryProvider;
+  BackupSnapshotStore({this.supportDirectoryProvider, this.maxSnapshots = 10});
 
   static final BackupSnapshotStore instance = BackupSnapshotStore();
 
-  final Future<Directory> Function()? _supportDirectoryProvider;
+  final Future<Directory> Function()? supportDirectoryProvider;
   final int maxSnapshots;
   final ValueNotifier<int> changes = ValueNotifier<int>(0);
-  Future<void> _serial = Future<void>.value();
+  Future<void>? _serial;
   static final _random = Random.secure();
   static final _idPattern = RegExp(r'^[a-zA-Z0-9_-]{4,80}$');
 
   Future<T> _enqueue<T>(Future<T> Function() work) {
-    final next = _serial.then((_) => work());
-    _serial = next.then<void>((_) {}, onError: (Object _) {});
+    final previous = _serial;
+    final next = previous == null ? work() : previous.then((_) => work());
+    late final Future<void> tail;
+    void clear() {
+      if (identical(_serial, tail)) _serial = null;
+    }
+
+    tail = next.then<void>((_) => clear(), onError: (Object _) => clear());
+    _serial = tail;
     return next;
   }
 
   Future<Directory> _dir() async {
-    final provider = _supportDirectoryProvider;
+    final provider = supportDirectoryProvider;
     if (provider == null && Platform.environment['FLUTTER_TEST'] == 'true') {
       throw StateError('测试环境未注入快照目录');
     }
