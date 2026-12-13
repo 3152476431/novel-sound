@@ -447,6 +447,85 @@ class ImportedBookStore {
     return file;
   }
 
+  /// Updates title, author, and/or local cover image of an imported book.
+  ///
+  /// Writes `book.json` atomically via `.tmp` rename and invalidates the
+  /// chapter manifest cache so subsequent opens immediately see the new info.
+  Future<ImportedBook?> updateMetadata(
+    String id, {
+    String? title,
+    String? author,
+    Uint8List? coverBytes,
+    String? coverExtension,
+    bool clearCover = false,
+  }) async {
+    final existing = await book(id);
+    if (existing == null) return null;
+    final nextTitle = title != null && title.trim().isNotEmpty
+        ? title.trim()
+        : existing.title;
+    final nextAuthor = author != null ? author.trim() : existing.author;
+    var nextCoverFile = existing.coverFile;
+    if (clearCover) {
+      if (existing.coverFile != null) {
+        final oldFile = File(
+          '${existing.directory}${Platform.pathSeparator}${existing.coverFile}',
+        );
+        if (await oldFile.exists()) {
+          try {
+            await oldFile.delete();
+          } catch (_) {}
+        }
+      }
+      nextCoverFile = null;
+    } else if (coverBytes != null && coverBytes.isNotEmpty) {
+      final ext = (coverExtension == 'png' || coverExtension == 'svg')
+          ? coverExtension!
+          : 'jpg';
+      final fileName = 'cover.$ext';
+      final target = File(
+        '${existing.directory}${Platform.pathSeparator}$fileName',
+      );
+      final tmp = File('${target.path}.tmp');
+      await tmp.writeAsBytes(coverBytes, flush: true);
+      await tmp.rename(target.path);
+      if (existing.coverFile != null && existing.coverFile != fileName) {
+        final oldFile = File(
+          '${existing.directory}${Platform.pathSeparator}${existing.coverFile}',
+        );
+        if (await oldFile.exists()) {
+          try {
+            await oldFile.delete();
+          } catch (_) {}
+        }
+      }
+      nextCoverFile = fileName;
+    }
+    final updated = ImportedBook._(
+      id: existing.id,
+      title: nextTitle,
+      author: nextAuthor,
+      format: existing.format,
+      addedAt: existing.addedAt,
+      directory: existing.directory,
+      coverFile: nextCoverFile,
+      chapters: existing.chapters,
+      chapterFiles: existing._chapterFiles,
+    );
+    final manifest = File(
+      '${existing.directory}${Platform.pathSeparator}book.json',
+    );
+    final tmpManifest = File('${manifest.path}.tmp');
+    await tmpManifest.writeAsString(
+      jsonEncode(updated._toManifest()),
+      encoding: utf8,
+      flush: true,
+    );
+    await tmpManifest.rename(manifest.path);
+    _chapterManifests.remove(id);
+    return updated;
+  }
+
   /// Deletes one imported book and its private directory.
   ///
   /// Called when a locally imported book leaves the shelf: the chapters and the
