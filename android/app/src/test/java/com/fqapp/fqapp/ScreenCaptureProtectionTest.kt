@@ -110,7 +110,7 @@ class ScreenCaptureProtectionTest {
             .thenReturn(true)
 
         ScreenCaptureProtection.handleCall(
-            MethodCall("getEnabled"),
+            MethodCall("getEnabled", null),
             result,
             window,
             preferences,
