@@ -852,6 +852,7 @@ extension _ReaderPageChapterLoading on _ReaderPageState {
   Future<void> _upgradeChapter(Chapter chapter) async {
     if (_editedChapterText(chapter.itemId) != null) return;
     final revision = _chapterCacheRevisions[chapter.itemId] ?? 0;
+    final writeToken = _chapterCacheWriteToken();
     try {
       final text = await _fetchChapter(chapter);
       if (!mounted ||
@@ -865,7 +866,7 @@ extension _ReaderPageChapterLoading on _ReaderPageState {
       if (!content.illustrationsChecked) return;
       var catalogReady = true;
       try {
-        await _ensureCatalog();
+        await _ensureCatalog(writeToken: writeToken);
       } catch (_) {
         catalogReady = false;
       }
@@ -887,12 +888,7 @@ extension _ReaderPageChapterLoading on _ReaderPageState {
         return;
       }
       try {
-        await _diskCache.write(
-          bookId: widget.bookId,
-          chapterId: chapter.itemId,
-          title: chapter.title,
-          text: text,
-        );
+        await _writeFetchedChapter(chapter, text, writeToken: writeToken);
       } catch (_) {
         // A disk failure does not hide newly fetched illustrations.
       }
@@ -987,12 +983,70 @@ extension _ReaderPageChapterLoading on _ReaderPageState {
     });
   }
 
-  Future<void> _ensureCatalog() => _catalogFuture ??= _diskCache
-      .saveBook(_cachedBook)
-      .catchError((Object error) {
-        _catalogFuture = null;
-        throw error;
-      });
+  ChapterCacheWriteToken? _chapterCacheWriteToken() {
+    final cache = _diskCache;
+    return _usesChapterDiskCache && cache is ChapterCacheWriteFence
+        ? (cache as ChapterCacheWriteFence).writeToken(widget.bookId)
+        : null;
+  }
+
+  Future<void> _writeFetchedChapter(
+    Chapter chapter,
+    String text, {
+    required ChapterCacheWriteToken? writeToken,
+  }) async {
+    final cache = _diskCache;
+    if (cache is ChapterCacheWriteFence && writeToken != null) {
+      await (cache as ChapterCacheWriteFence).writeIfCurrent(
+        token: writeToken,
+        bookId: widget.bookId,
+        chapterId: chapter.itemId,
+        title: chapter.title,
+        text: text,
+      );
+      return;
+    }
+    await cache.write(
+      bookId: widget.bookId,
+      chapterId: chapter.itemId,
+      title: chapter.title,
+      text: text,
+    );
+  }
+
+  Future<void> _ensureCatalog({ChapterCacheWriteToken? writeToken}) {
+    final cache = _diskCache;
+    final token = writeToken ?? _chapterCacheWriteToken();
+    final sameToken =
+        _catalogWriteToken?.bookId == token?.bookId &&
+        _catalogWriteToken?.clearRevision == token?.clearRevision &&
+        _catalogWriteToken?.bookRevision == token?.bookRevision;
+    final current = _catalogFuture;
+    if (current != null && sameToken) return current;
+
+    late final Future<void> operation;
+    operation = (() async {
+      try {
+        if (cache is ChapterCacheWriteFence && token != null) {
+          await (cache as ChapterCacheWriteFence).saveBookIfCurrent(
+            _cachedBook,
+            token: token,
+          );
+        } else {
+          await cache.saveBook(_cachedBook);
+        }
+      } catch (_) {
+        if (identical(_catalogFuture, operation)) {
+          _catalogFuture = null;
+          _catalogWriteToken = null;
+        }
+        rethrow;
+      }
+    })();
+    _catalogFuture = operation;
+    _catalogWriteToken = token;
+    return operation;
+  }
 
   Future<_LoadedChapter> _loadChapterText(
     Chapter chapter, {
@@ -1000,6 +1054,7 @@ extension _ReaderPageChapterLoading on _ReaderPageState {
   }) async {
     final edited = _editedChapterText(chapter.itemId);
     if (edited != null) return (text: edited, fetched: false);
+    final writeToken = _chapterCacheWriteToken();
     final revision = _chapterCacheRevisions[chapter.itemId] ?? 0;
     bool superseded() =>
         _editedChapterText(chapter.itemId) != null ||
@@ -1018,16 +1073,11 @@ extension _ReaderPageChapterLoading on _ReaderPageState {
       var chapterSuperseded = false;
       if (mounted && _usesChapterDiskCache) {
         try {
-          await _ensureCatalog();
+          await _ensureCatalog(writeToken: writeToken);
           if (superseded()) {
             chapterSuperseded = true;
           } else if (mounted) {
-            await _diskCache.write(
-              bookId: widget.bookId,
-              chapterId: chapter.itemId,
-              title: chapter.title,
-              text: text,
-            );
+            await _writeFetchedChapter(chapter, text, writeToken: writeToken);
           }
         } catch (_) {
           // Cache management reports storage errors; keep the fetched text usable.

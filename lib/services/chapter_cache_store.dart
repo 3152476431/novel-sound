@@ -13,6 +13,21 @@ typedef ChapterIllustrationScope = ({
   String chapterId,
 });
 
+/// A snapshot that prevents a read started before a cache clear from writing
+/// its result back after deletion completes.
+@immutable
+class ChapterCacheWriteToken {
+  const ChapterCacheWriteToken({
+    required this.bookId,
+    required this.clearRevision,
+    required this.bookRevision,
+  });
+
+  final String bookId;
+  final int clearRevision;
+  final int bookRevision;
+}
+
 abstract interface class ChapterCache {
   Future<String?> read({required String bookId, required String chapterId});
 
@@ -47,6 +62,37 @@ abstract interface class ChapterCache {
   /// Chapters the automatic cache keeps before evicting the least recently read
   /// ones. Chapters written with `pinned: true` are outside this budget.
   int get chapterCapacity;
+}
+
+/// Optional generation fence for asynchronous download/read results. Callers
+/// keep the token from before their network or file operation and submit the
+/// result only if a cache clear has not advanced that generation.
+abstract interface class ChapterCacheWriteFence {
+  ChapterCacheWriteToken writeToken(String bookId);
+
+  Future<bool> writeIfCurrent({
+    required ChapterCacheWriteToken token,
+    required String bookId,
+    required String chapterId,
+    required String title,
+    required String text,
+    bool pinned = false,
+  });
+
+  Future<bool> saveBookIfCurrent(
+    CachedBook book, {
+    required ChapterCacheWriteToken token,
+  });
+}
+
+abstract interface class ChapterCacheIllustrationWriteFence {
+  Future<bool> saveOfflineIllustrationIfCurrent(
+    String bookId,
+    String chapterId,
+    String url,
+    Uint8List bytes, {
+    required ChapterCacheWriteToken token,
+  });
 }
 
 class CachedBook {
@@ -127,8 +173,9 @@ class ChapterCacheStats {
 class CachedBookSummary {
   final CachedBook book;
   final ChapterCacheStats stats;
+  final bool pinned;
 
-  const CachedBookSummary(this.book, this.stats);
+  const CachedBookSummary(this.book, this.stats, {this.pinned = false});
 }
 
 /// Stores chapter text and a small per-book catalogue.
@@ -139,7 +186,11 @@ class CachedBookSummary {
 /// and freeze the UI isolate for about a minute. The chapter body box is only
 /// opened when the reader actually needs a chapter text; list queries are
 /// proportional to the number of books, not the number of chapters.
-class ChapterCacheStore implements ChapterCache {
+class ChapterCacheStore
+    implements
+        ChapterCache,
+        ChapterCacheWriteFence,
+        ChapterCacheIllustrationWriteFence {
   ChapterCacheStore({
     HiveInterface? hive,
     this.maxEntries = 500,
@@ -179,6 +230,12 @@ class ChapterCacheStore implements ChapterCache {
   Future<Box<dynamic>>? _catalogOpening;
   bool _catalogMigrated = false;
   Future<void> _writes = Future<void>.value();
+  int _clearRevision = 0;
+  bool _clearingAll = false;
+  final Set<String> _clearingBooks = {};
+  int _clearAllOperations = 0;
+  final Map<String, int> _bookClearOperations = {};
+  final Map<String, int> _bookClearRevisions = {};
   final Map<String, int> _accessTimes = {};
   final Map<String, Map<String, int>> _pendingWordCounts = {};
   final Map<String, Future<void>> _wordCountFlushes = {};
@@ -385,12 +442,69 @@ class ChapterCacheStore implements ChapterCache {
     required String text,
     bool pinned = false,
   }) => _serialize((box) async {
-    if (bookId.isEmpty || chapterId.isEmpty || text.trim().isEmpty) return;
+    await _writeChapter(
+      box,
+      bookId: bookId,
+      chapterId: chapterId,
+      title: title,
+      text: text,
+      pinned: pinned,
+    );
+  });
+
+  @override
+  ChapterCacheWriteToken writeToken(String bookId) => ChapterCacheWriteToken(
+    bookId: bookId,
+    clearRevision: _clearRevision,
+    bookRevision: _bookClearRevisions[bookId] ?? 0,
+  );
+
+  bool _isWriteTokenCurrent(ChapterCacheWriteToken token) =>
+      !_clearingAll &&
+      !_clearingBooks.contains(token.bookId) &&
+      token.clearRevision == _clearRevision &&
+      token.bookRevision == (_bookClearRevisions[token.bookId] ?? 0);
+
+  @override
+  Future<bool> writeIfCurrent({
+    required ChapterCacheWriteToken token,
+    required String bookId,
+    required String chapterId,
+    required String title,
+    required String text,
+    bool pinned = false,
+  }) => _serialize((box) async {
+    if (token.bookId != bookId || !_isWriteTokenCurrent(token)) return false;
+    return _writeChapter(
+      box,
+      bookId: bookId,
+      chapterId: chapterId,
+      title: title,
+      text: text,
+      pinned: pinned,
+      token: token,
+    );
+  });
+
+  Future<bool> _writeChapter(
+    Box<dynamic> box, {
+    required String bookId,
+    required String chapterId,
+    required String title,
+    required String text,
+    required bool pinned,
+    ChapterCacheWriteToken? token,
+  }) async {
+    if (token != null && !_isWriteTokenCurrent(token)) return false;
+    if (bookId.isEmpty || chapterId.isEmpty || text.trim().isEmpty) {
+      return false;
+    }
     final bytes = utf8.encode(text).length;
     if (bytes > maxBytes) throw StateError('该章节超过缓存容量上限');
     final key = _key(bookId, chapterId);
     final hadPrevious = box.containsKey(key);
     final previous = await box.get(key);
+    if (token != null && !_isWriteTokenCurrent(token)) return false;
     final previousValid = _isChapter(previous);
     final previousBytes = previousValid ? _bytes(previous as Map) : 0;
     final keepPinned = pinned || (previous is Map && _isPinned(previous));
@@ -410,6 +524,7 @@ class ChapterCacheStore implements ChapterCache {
       _restoreAccessTime(key, previousAccessTime);
       rethrow;
     }
+    if (token != null && !_isWriteTokenCurrent(token)) return false;
     try {
       await _updateCatalogueAfterWrite(
         bookId: bookId,
@@ -449,7 +564,8 @@ class ChapterCacheStore implements ChapterCache {
       }
     }
     changes.value++;
-  });
+    return true;
+  }
 
   void _restoreAccessTime(String key, int? previous) {
     if (previous == null) {
@@ -461,6 +577,22 @@ class ChapterCacheStore implements ChapterCache {
 
   @override
   Future<void> saveBook(CachedBook book) => _serializeCatalog((box) async {
+    await _saveBook(box, book);
+  });
+
+  @override
+  Future<bool> saveBookIfCurrent(
+    CachedBook book, {
+    required ChapterCacheWriteToken token,
+  }) => _serialize((_) async {
+    if (token.bookId != book.id || !_isWriteTokenCurrent(token)) return false;
+    final box = await _catalogBox();
+    if (!_isWriteTokenCurrent(token)) return false;
+    await _saveBook(box, book);
+    return true;
+  });
+
+  Future<void> _saveBook(Box<dynamic> box, CachedBook book) async {
     if (book.id.isEmpty || book.chapters.isEmpty) return;
     final record = book.toMap();
     final previous = box.get('book:${book.id}');
@@ -491,7 +623,7 @@ class ChapterCacheStore implements ChapterCache {
     record.putIfAbsent('cachedByteCount', () => 0);
     await box.put('book:${book.id}', record);
     await _sweepCatalogues(box, keepBook: book.id);
-  });
+  }
 
   /// Batches concurrent word-count backfills per book into one catalogue write
   /// and skips writing when no chapter row actually changed.
@@ -605,7 +737,7 @@ class ChapterCacheStore implements ChapterCache {
       if (stats.chapterCount <= 0) continue;
       final book = CachedBook.fromMap(raw);
       if (book == null) continue;
-      books.add(CachedBookSummary(book, stats));
+      books.add(CachedBookSummary(book, stats, pinned: raw['pinned'] == true));
     }
     books.sort(
       (a, b) => _bookSortKey(
@@ -684,7 +816,13 @@ class ChapterCacheStore implements ChapterCache {
         // Keep catalogue-only records: manga navigation also owns them.
         await catalog.put('book:$id', record);
         if (bodies.isNotEmpty) {
-          result.add(CachedBookSummary(book, _statsOf(record)));
+          result.add(
+            CachedBookSummary(
+              book,
+              _statsOf(record),
+              pinned: record['pinned'] == true,
+            ),
+          );
         }
       }
       await catalog.flush();
@@ -767,10 +905,48 @@ class ChapterCacheStore implements ChapterCache {
     String url,
     Uint8List bytes,
   ) => _serialize((box) async {
+    return _saveOfflineIllustration(
+      box,
+      bookId: bookId,
+      chapterId: chapterId,
+      url: url,
+      bytes: bytes,
+    );
+  });
+
+  @override
+  Future<bool> saveOfflineIllustrationIfCurrent(
+    String bookId,
+    String chapterId,
+    String url,
+    Uint8List bytes, {
+    required ChapterCacheWriteToken token,
+  }) => _serialize((box) async {
+    if (token.bookId != bookId || !_isWriteTokenCurrent(token)) return false;
+    return _saveOfflineIllustration(
+      box,
+      bookId: bookId,
+      chapterId: chapterId,
+      url: url,
+      bytes: bytes,
+      token: token,
+    );
+  });
+
+  Future<bool> _saveOfflineIllustration(
+    Box<dynamic> box, {
+    required String bookId,
+    required String chapterId,
+    required String url,
+    required Uint8List bytes,
+    ChapterCacheWriteToken? token,
+  }) async {
+    if (token != null && !_isWriteTokenCurrent(token)) return false;
     final chapter = box.get(_key(bookId, chapterId));
     // A clear made during the image transfer must not leave an orphan.
     if (!_isChapter(chapter) || !_isPinned(chapter as Map)) return false;
     final catalog = await _catalogBox();
+    if (token != null && !_isWriteTokenCurrent(token)) return false;
     final total = _totalOfflineImageBytes(catalog);
     if (total + bytes.length > maxOfflineImageBytes) {
       final existing =
@@ -780,6 +956,7 @@ class ChapterCacheStore implements ChapterCache {
       }
     }
     final delta = await _offlineImages.write(bookId, chapterId, url, bytes);
+    if (token != null && !_isWriteTokenCurrent(token)) return false;
     await _adjustOfflineImageBytes(catalog, bookId, delta);
     offlineImageChanges.value = (
       bookId: bookId,
@@ -787,7 +964,7 @@ class ChapterCacheStore implements ChapterCache {
       url: url,
     );
     return true;
-  });
+  }
 
   Future<bool> removeOfflineIllustration(
     String bookId,
@@ -801,32 +978,80 @@ class ChapterCacheStore implements ChapterCache {
     return true;
   });
 
-  Future<void> clear({String? bookId}) => _serialize((box) async {
-    final catalog = await _catalogBox();
-    await _offlineImages.clear(bookId: bookId);
-    offlineImageChanges.value = (bookId: bookId, chapterId: null, url: null);
+  Future<void> clear({String? bookId}) {
     if (bookId == null) {
-      await box.clear();
-      await catalog.clear();
-      _accessTimes.clear();
-      _pendingWordCounts.clear();
+      _clearAllOperations++;
+      _clearingAll = true;
+      _clearRevision++;
+      _bookClearRevisions.clear();
     } else {
-      await box.deleteAll([
-        'book:$bookId',
-        for (final key in box.keys)
-          if ((_chapterKeyParts(key)?.first ?? '') == bookId) key,
-      ]);
-      await catalog.delete('book:$bookId');
-      _pendingWordCounts.remove(bookId);
-      _accessTimes.removeWhere((key, _) {
-        final parts = _chapterKeyParts(key);
-        return key == 'book:$bookId' || (parts != null && parts[0] == bookId);
-      });
+      _bookClearOperations.update(
+        bookId,
+        (operations) => operations + 1,
+        ifAbsent: () => 1,
+      );
+      _clearingBooks.add(bookId);
+      _bookClearRevisions.update(
+        bookId,
+        (revision) => revision + 1,
+        ifAbsent: () => 1,
+      );
     }
-    await box.compact();
-    await catalog.compact();
-    changes.value++;
-  });
+    return _serialize((box) async {
+      try {
+        final catalog = await _catalogBox();
+        await _offlineImages.clear(bookId: bookId);
+        offlineImageChanges.value = (
+          bookId: bookId,
+          chapterId: null,
+          url: null,
+        );
+        if (bookId == null) {
+          await box.clear();
+          await catalog.clear();
+          _accessTimes.clear();
+          _pendingWordCounts.clear();
+        } else {
+          await box.deleteAll([
+            'book:$bookId',
+            for (final key in box.keys)
+              if ((_chapterKeyParts(key)?.first ?? '') == bookId) key,
+          ]);
+          await catalog.delete('book:$bookId');
+          _pendingWordCounts.remove(bookId);
+          _accessTimes.removeWhere((key, _) {
+            final parts = _chapterKeyParts(key);
+            return key == 'book:$bookId' ||
+                (parts != null && parts[0] == bookId);
+          });
+        }
+        await box.compact();
+        await catalog.compact();
+        changes.value++;
+      } finally {
+        // Also invalidate work that captured a token while deletion was
+        // pending. A fresh user initiated download can start after clear ends.
+        if (bookId == null) {
+          _clearRevision++;
+          _clearAllOperations--;
+          _clearingAll = _clearAllOperations > 0;
+        } else {
+          _bookClearRevisions.update(
+            bookId,
+            (revision) => revision + 1,
+            ifAbsent: () => 1,
+          );
+          final operations = (_bookClearOperations[bookId] ?? 1) - 1;
+          if (operations <= 0) {
+            _bookClearOperations.remove(bookId);
+            _clearingBooks.remove(bookId);
+          } else {
+            _bookClearOperations[bookId] = operations;
+          }
+        }
+      }
+    });
+  }
 
   /// A chapter the user asked to download, as opposed to one the reader cached
   /// on the way past: it is the user's own copy and the LRU pass leaves it be.

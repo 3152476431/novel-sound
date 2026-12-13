@@ -41,8 +41,7 @@ import 'api_service_page.dart';
 import 'proxy_settings_page.dart';
 import 'boss_key_settings_page.dart';
 import 'playback_hotkey_settings_page.dart';
-import 'cached_books_page.dart';
-import 'cached_dramas_page.dart';
+import 'cached_library_page.dart';
 import 'library_backup_page.dart';
 import 'multi_device_sync_page.dart';
 import 'settings_category_page.dart';
@@ -298,24 +297,14 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
           ),
           SettingsItem(
-            icon: CupertinoIcons.book,
-            title: '小说离线缓存',
-            subtitle: '离线续读、查看占用和清理缓存',
+            icon: CupertinoIcons.tray_arrow_down,
+            title: '离线缓存',
+            subtitle: '统一查看小说、短剧和听书缓存并清理占用',
             onTap: (context, _) => Navigator.push(
               context,
-              MaterialPageRoute(builder: (_) => const CachedBooksPage()),
+              MaterialPageRoute(builder: (_) => const CachedLibraryPage()),
             ),
           ),
-          if (DramaFeaturePreferences.visible)
-            SettingsItem(
-              icon: CupertinoIcons.play_rectangle,
-              title: '短剧离线缓存',
-              subtitle: isLinuxDesktop ? '管理已下载文件和下载任务' : '短剧下载、离线播放和清理缓存',
-              onTap: (context, _) => Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const CachedDramasPage()),
-              ),
-            ),
           _clearHistItem(),
         ],
       ),

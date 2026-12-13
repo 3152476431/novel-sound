@@ -105,6 +105,8 @@ class DramaDownloader extends ValueNotifier<List<DramaDownloadTask>> {
   final Map<String, _MutableTask> _tasks = {};
   final Map<String, _DramaRun> _runs = {};
   final Map<String, _DramaRun> _active = {};
+  final Set<String> _deletingSeries = {};
+  bool _clearingAll = false;
   bool _pumping = false;
 
   void updateConnectivity({required bool online, bool metered = false}) {
@@ -120,6 +122,9 @@ class DramaDownloader extends ValueNotifier<List<DramaDownloadTask>> {
   }) async {
     if (episodes.isEmpty) return;
     if (drama.id.isEmpty) throw ArgumentError('Empty series id');
+    if (_clearingAll || _deletingSeries.contains(drama.id)) {
+      throw StateError('该剧集缓存正在清理');
+    }
     for (final episode in episodes) {
       DownloadKey(DownloadKind.drama, episode.itemId);
     }
@@ -327,6 +332,80 @@ class DramaDownloader extends ValueNotifier<List<DramaDownloadTask>> {
     // in the background; _pump keeps a re-enqueued task waiting until the
     // reservation is gone.
     return Future<void>.value();
+  }
+
+  /// Discards one episode and waits until its owned files/record are settled.
+  /// Cache inventory deletion uses this before removing the parent series.
+  Future<void> discardAndWait(String itemId) async {
+    await discard(itemId);
+    await _waitDeletion(itemId);
+  }
+
+  /// Fences new tasks for one series until its existing runs and owned files
+  /// have settled and [removeStore] has removed the saved cache.
+  Future<void> removeSeriesAndWait({
+    required Map<String, Iterable<String>> itemIdsBySeries,
+    required Future<void> Function() removeStore,
+  }) async {
+    final seriesIds = itemIdsBySeries.keys.toSet();
+    if (_clearingAll || seriesIds.any(_deletingSeries.contains)) {
+      throw StateError('短剧缓存正在清理');
+    }
+    _deletingSeries.addAll(seriesIds);
+    try {
+      for (final seriesId in seriesIds) {
+        final itemIds = <String>{
+          ...?itemIdsBySeries[seriesId],
+          for (final task in tasksFor(seriesId)) task.itemId,
+        };
+        for (final itemId in itemIds) {
+          await discardAndWait(itemId);
+        }
+      }
+      await removeStore();
+    } finally {
+      _deletingSeries.removeAll(seriesIds);
+    }
+  }
+
+  /// Clears one media category, including queued/in-flight work whose series
+  /// does not yet have a saved catalogue entry.
+  Future<void> clearKindAndWait({
+    required bool Function(CachedDrama drama) matches,
+    required Map<String, Iterable<String>> itemIdsBySeries,
+    required Future<void> Function() removeStore,
+  }) async {
+    final ids = <String, Set<String>>{
+      for (final entry in itemIdsBySeries.entries)
+        entry.key: entry.value.toSet(),
+    };
+    for (final task in _tasks.values) {
+      if (matches(task.catalogue)) {
+        (ids[task.snapshot.seriesId] ??= {}).add(task.snapshot.itemId);
+      }
+    }
+    await removeSeriesAndWait(itemIdsBySeries: ids, removeStore: removeStore);
+  }
+
+  /// Reserves the downloader while the complete video owner is cleared.
+  Future<void> clearAllAndWait({
+    required Future<void> Function() removeStore,
+  }) async {
+    if (_clearingAll || _deletingSeries.isNotEmpty) {
+      throw StateError('短剧缓存正在清理');
+    }
+    _clearingAll = true;
+    try {
+      final ids = <String>{
+        for (final task in _tasks.values) task.snapshot.itemId,
+      };
+      for (final itemId in ids) {
+        await discardAndWait(itemId);
+      }
+      await removeStore();
+    } finally {
+      _clearingAll = false;
+    }
   }
 
   Future<void> _deleteIdle(String key, _DramaRun run) async {

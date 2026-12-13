@@ -3,18 +3,14 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../models/reading_stats.dart';
 import '../../pages/about_page.dart';
-import '../../pages/cached_books_page.dart';
-import '../../pages/cached_dramas_page.dart';
+import '../../pages/cached_library_page.dart';
 import '../../pages/library_backup_page.dart';
 import '../../pages/reading_statistics_page.dart';
 import '../../pages/settings_page.dart';
-import '../../services/drama_feature_preferences.dart';
 import '../home/home_design.dart';
 import '../theme_backdrop.dart';
 import '../home/home_shelf.dart';
-import '../home/home_sheet.dart';
 import '../settings/settings_widgets.dart';
-import 'classic_mine_entries.dart' show ClassicMineEntryRow;
 import 'classic_mine_top_books.dart';
 
 /// 极简主题「我的」页：素净画布 + 无阴影分组卡片 + 中性线性图标。
@@ -724,33 +720,5 @@ class _MinimalMineRow extends StatelessWidget {
 void _push(BuildContext context, Widget page) =>
     Navigator.push(context, MaterialPageRoute<void>(builder: (_) => page));
 
-Future<void> _showCacheChoices(BuildContext context) async {
-  if (!DramaFeaturePreferences.visible) {
-    _push(context, const CachedBooksPage());
-    return;
-  }
-  await showHomeSheet<void>(
-    context: context,
-    title: '离线缓存',
-    contentPadding: EdgeInsets.zero,
-    children: [
-      ClassicMineEntryRow(
-        icon: LucideIcons.book_open,
-        label: '小说离线缓存',
-        onTap: () {
-          Navigator.pop(context);
-          _push(context, const CachedBooksPage());
-        },
-      ),
-      ClassicMineEntryRow(
-        icon: LucideIcons.clapperboard,
-        label: '短剧离线缓存',
-        onTap: () {
-          Navigator.pop(context);
-          _push(context, const CachedDramasPage());
-        },
-      ),
-      const SizedBox(height: 8),
-    ],
-  );
-}
+void _showCacheChoices(BuildContext context) =>
+    _push(context, const CachedLibraryPage());
