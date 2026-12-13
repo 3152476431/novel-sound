@@ -99,6 +99,10 @@ mixin _ReaderPageFields on State<ReaderPage> {
   bool _progressPreviewActive = false;
   bool _readerPanelOpen = false;
   bool _findSheetOpen = false;
+  ReaderFindPanelSelection? _chapterFindSession;
+  ReaderFullSearchPanelSelection? _bookFindSession;
+  ReaderTextSelection? _searchHighlight;
+  int _searchNavigationGeneration = 0;
   final Object _desktopShellOwner = Object();
   final FocusNode _desktopFocusNode = FocusNode(debugLabel: 'reader-desktop');
   bool _desktopCanToggleSidebar = false;
@@ -109,6 +113,8 @@ mixin _ReaderPageFields on State<ReaderPage> {
   int? _previewLoadGeneration;
   double? _chapterPreviewFraction;
   ReaderTextSelection? _locationHighlight;
+  String _readerSearchQuery = '';
+  ReaderSearchOptions _readerSearchOptions = const ReaderSearchOptions();
   Timer? _locationHighlightTimer;
   ReaderVideoMatch? _videoMatch;
   BackendRequest? _videoMatchRequest;

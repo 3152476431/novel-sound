@@ -604,7 +604,9 @@ extension _ReaderPageProgress on _ReaderPageState {
     int index, {
     bool followListening = false,
     int? navigationGeneration,
+    bool Function()? isCurrent,
   }) async {
+    if (isCurrent?.call() == false) return;
     if (!followListening) {
       if (!_autoReadCommitting) _pauseAutoTurn();
       _pauseListenFollow();
@@ -638,7 +640,8 @@ extension _ReaderPageProgress on _ReaderPageState {
       await _persistProgress();
       if (!mounted ||
           (navigationGeneration != null &&
-              navigationGeneration != _readerNavigationGeneration)) {
+              navigationGeneration != _readerNavigationGeneration) ||
+          isCurrent?.call() == false) {
         return;
       }
       _setState(() => _index = index);

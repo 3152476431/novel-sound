@@ -799,6 +799,33 @@ extension _ReaderPageBuild on _ReaderPageState {
                       top: true,
                       child: _buildToolbar(preset, classic: classic),
                     ),
+                    if (_searchHighlight != null || _bookFindSession != null)
+                      Positioned(
+                        top: windowPadding.top + 58,
+                        left: 12,
+                        right: 12,
+                        child: SafeArea(
+                          bottom: false,
+                          child: ReaderSearchSessionBar(
+                            query:
+                                _chapterFindSession?.query ??
+                                _bookFindSession?.query ??
+                                '',
+                            index:
+                                _chapterFindSession?.selectedIndex ??
+                                _bookFindSession?.selectedIndex ??
+                                0,
+                            count:
+                                _chapterFindSession?.matches.length ??
+                                _bookFindSession?.hits.length ??
+                                0,
+                            onPrevious: () => unawaited(_moveSearchResult(-1)),
+                            onNext: () => unawaited(_moveSearchResult(1)),
+                            onResults: () => unawaited(_reopenSearchResults()),
+                            onClose: _closeSearchSession,
+                          ),
+                        ),
+                      ),
                     Positioned.fill(
                       child: Column(
                         children: [
