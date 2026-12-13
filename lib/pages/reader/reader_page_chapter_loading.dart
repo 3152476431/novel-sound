@@ -759,8 +759,18 @@ extension _ReaderPageChapterLoading on _ReaderPageState {
 
       // Conversion can fail independently of fetching. Prepare it before the
       // disk commit so that failure leaves both the old body and cache intact.
+      final previousAiView = _aiView;
+      final previousAiRevision = _aiRevision;
       final replacementGeneration = ++_replacementGeneration;
       final replacement = await _replaceContent(fetched, chapter.title);
+      final preparedAiView = _aiView;
+      void restoreAiView() {
+        if (identical(_aiView, preparedAiView)) {
+          _aiView = previousAiView;
+          _aiRevision = previousAiRevision;
+        }
+      }
+
       bool isCurrent() =>
           mounted &&
           loadGeneration == _loadGeneration &&
@@ -768,26 +778,48 @@ extension _ReaderPageChapterLoading on _ReaderPageState {
           chapter.itemId == _chapter.itemId &&
           revision == (_chapterCacheRevisions[chapter.itemId] ?? 0) &&
           _editedChapterText(chapter.itemId) == null;
-      if (!isCurrent()) return;
-
-      if (_usesChapterDiskCache) {
-        await _ensureCatalog();
-        if (!isCurrent()) return;
-        await _diskCache.write(
-          bookId: widget.bookId,
-          chapterId: chapter.itemId,
-          title: chapter.title,
-          text: text,
-        );
-        cacheWritten = true;
+      if (!isCurrent()) {
+        restoreAiView();
+        return;
       }
 
-      if (!isCurrent()) return;
-      await _onChapterContentAvailable(
-        chapter,
-        text,
-        preparedReplacement: replacement,
-      );
+      if (_usesChapterDiskCache) {
+        try {
+          await _ensureCatalog();
+          if (!isCurrent()) {
+            restoreAiView();
+            return;
+          }
+          await _diskCache.write(
+            bookId: widget.bookId,
+            chapterId: chapter.itemId,
+            title: chapter.title,
+            text: text,
+          );
+          cacheWritten = true;
+        } catch (_) {
+          restoreAiView();
+          rethrow;
+        }
+      }
+
+      if (!isCurrent()) {
+        restoreAiView();
+        return;
+      }
+      if (text == _content && _chapterCache[chapter.itemId] == text) {
+        restoreAiView();
+      } else {
+        await _onChapterContentAvailable(
+          chapter,
+          text,
+          preparedContent: fetched,
+          preparedReplacement: replacement,
+        );
+        if (!identical(_chapterContent, fetched)) {
+          restoreAiView();
+        }
+      }
       if (mounted &&
           loadGeneration == _loadGeneration &&
           chapter.itemId == _chapter.itemId &&
@@ -880,6 +912,7 @@ extension _ReaderPageChapterLoading on _ReaderPageState {
   Future<void> _onChapterContentAvailable(
     Chapter chapter,
     String text, {
+    ChapterContent? preparedContent,
     TextReplacementResult? preparedReplacement,
   }) async {
     // A cache hit must not invalidate an in-flight signature refresh.
@@ -888,7 +921,7 @@ extension _ReaderPageChapterLoading on _ReaderPageState {
         _chapterCache[chapter.itemId] == text) {
       return;
     }
-    final fetched = ChapterContent.fromCacheText(text);
+    final fetched = preparedContent ?? ChapterContent.fromCacheText(text);
     final cached = _chapterCache[chapter.itemId];
     final previous = cached == null
         ? null
