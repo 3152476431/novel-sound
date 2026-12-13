@@ -420,6 +420,24 @@ class ReaderUnderlineStore {
     return out;
   }, onUnavailable: const []);
 
+  Future<void> replaceAllForRollback({
+    required Iterable<ReaderUnderline> paragraphs,
+    required Iterable<ReaderRangeUnderline> selections,
+  }) => _serialize(
+    (box) async {
+      await box.clear();
+      final writes = <String, dynamic>{
+        for (final p in paragraphs) p.key: p.toMap(),
+        for (final s in selections) s.key: s.toMap(),
+      };
+      if (writes.isNotEmpty) await box.putAll(writes);
+      await box.flush();
+      changes.value++;
+    },
+    onUnavailable: null,
+    failWhenUnavailable: true,
+  );
+
   Future<void> remove(String key) => _serialize(
     (box) async {
       await box.delete(key);

@@ -515,8 +515,8 @@ extension _ReaderPageBuild on _ReaderPageState {
                     ? Column(
                         children: [
                           _ReaderMiniWindowBar(
-                            title: _chapter.title.trim().isNotEmpty
-                                ? _chapter.title
+                            title: _displayChapterTitle.trim().isNotEmpty
+                                ? _displayChapterTitle
                                 : widget.title,
                             barBackground: chromeColors.barBackground,
                             border: chromeColors.border,
@@ -650,7 +650,7 @@ extension _ReaderPageBuild on _ReaderPageState {
                                     const SizedBox(width: 16),
                                     Flexible(
                                       child: Text(
-                                        _chapter.title,
+                                        _displayChapterTitle,
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         textAlign: TextAlign.end,
@@ -1252,7 +1252,7 @@ extension _ReaderPageBuild on _ReaderPageState {
                 key: const ValueKey('reader-controls'),
                 preferences: _displayPreferences,
                 chapterIndex: _index,
-                chapterTitle: _chapter.title,
+                chapterTitle: _displayChapterTitle,
                 fraction: _chapterLocalFraction,
                 animation: _settingsPreviewActive
                     ? const AlwaysStoppedAnimation(0)

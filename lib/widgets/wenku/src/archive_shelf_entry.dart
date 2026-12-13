@@ -22,6 +22,7 @@ class ArchiveShelfEntry {
     this.local = false,
     this.cached = false,
     this.updated = false,
+    this.pinned = false,
   });
 
   final MediaItem item;
@@ -43,6 +44,7 @@ class ArchiveShelfEntry {
   final bool local;
   final bool cached;
   final bool updated;
+  final bool pinned;
 
   String get contentKey => shelfContentKeyOf(item);
 

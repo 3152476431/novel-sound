@@ -141,6 +141,12 @@ class AudioPreferences {
     }
   }
 
+  Future<void> reload() async {
+    _loaded = false;
+    _loading = null;
+    await load();
+  }
+
   /// 重置测试状态，让下一次 [load] 重新读取 SharedPreferences。
   @visibleForTesting
   void resetForTest() {

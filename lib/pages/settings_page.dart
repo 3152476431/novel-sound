@@ -48,6 +48,7 @@ import 'multi_device_sync_page.dart';
 import 'settings_category_page.dart';
 import 'system_tts_settings_page.dart';
 import 'text_replacement_page.dart';
+import 'txt_toc_rules_page.dart';
 import 'theme_page.dart';
 import 'reader_preferences_page.dart';
 import 'ai_reading/settings/ai_settings_page.dart';
@@ -169,6 +170,15 @@ class _SettingsPageState extends State<SettingsPage> {
             onTap: (context, _) => Navigator.push(
               context,
               MaterialPageRoute(builder: (_) => const TextReplacementPage()),
+            ),
+          ),
+          SettingsItem(
+            icon: LucideIcons.list_tree,
+            title: '本地 TXT 目录规则',
+            subtitle: '分章正则表达式、自定义规则与 Legado 导入导出',
+            onTap: (context, _) => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const TxtTocRulesPage()),
             ),
           ),
           SettingsItem(

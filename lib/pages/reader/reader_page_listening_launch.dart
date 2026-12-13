@@ -107,29 +107,41 @@ extension _ReaderPageListeningLaunch on _ReaderPageState {
     _setState(() => _openingListening = true);
     try {
       _stopAutoTurn();
-      final snapshot = _replacementStore.snapshot;
+      final storedSnapshot = _replacementStore.snapshot;
+      final effectiveSnapshot =
+          ReaderStyleStore.instance
+              .book(widget.bookId)
+              .flag('useReplaceRule', true)
+          ? storedSnapshot
+          : TextReplacementSnapshot(
+              enabled: false,
+              rules: storedSnapshot.rules,
+              revision: storedSnapshot.revision,
+            );
       final replacement = _replacement;
       if (replacement == null ||
-          replacement.snapshotRevision != snapshot.revision) {
+          replacement.snapshotRevision != storedSnapshot.revision) {
         _showMessage('正文替换正在更新，请稍后重试');
         return;
       }
       final content = _chapterContent;
       final offset = _ttsOffsetForParagraph(textId);
+      final bookContext = _replacementContext;
       // Capture data and source references before awaiting; the app session
       // never calls this State's cache/prefetch methods after the page leaves.
       final book = SystemTtsBook(
         bookId: widget.bookId,
         title: widget.title,
         coverUrl: widget.cover,
-        chapters: widget.chapters,
+        chapters: _sourceChapters,
         startIndex: ReaderChapterOrder.instance.indexOfChapter(
-          widget.chapters,
+          _sourceChapters,
           chapterId,
         ),
         initialContent: content,
-        replacementSnapshot: snapshot,
+        replacementSnapshot: effectiveSnapshot,
         replacementStore: _replacementStore,
+        replacementContext: bookContext,
         historyStore: _readerStore,
         displayResolver: (content, target) async {
           final view = await AiReadingController.instance.viewFor(
@@ -137,8 +149,10 @@ extension _ReaderPageListeningLaunch on _ReaderPageState {
             chapterId: target.itemId,
             chapterTitle: target.title,
             content: content,
-            customSnapshot: snapshot,
+            customSnapshot: effectiveSnapshot,
             temporaryOriginal: _aiTemporaryOriginal,
+            replacementContext: bookContext,
+            replacementTarget: TextReplacementTarget.tts,
           );
           return view.composition.replacement;
         },
@@ -210,7 +224,7 @@ extension _ReaderPageListeningLaunch on _ReaderPageState {
     _showMessage('正在开始播放…');
     final chapter = _chapter;
     final chapterIndex = ReaderChapterOrder.instance.indexOfChapter(
-      widget.chapters,
+      _sourceChapters,
       chapter.itemId,
     );
     try {
@@ -284,7 +298,7 @@ extension _ReaderPageListeningLaunch on _ReaderPageState {
         bookId: reuseLive ? listening.bookId! : widget.bookId,
         title: widget.title,
         cover: widget.cover,
-        chapters: widget.chapters,
+        chapters: _sourceChapters,
         startIndex: chapterIndex,
         resumeSession: reuseLive,
         // 沿用正在听的那个音色：不传的话播放页只能挑默认音色，

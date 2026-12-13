@@ -386,7 +386,6 @@ extension _ReaderPageSelection on _ReaderPageState {
       if (ReaderStyleStore.instance
               .book(widget.bookId)
               .flag('useReplaceRule', true) &&
-          _replacementStore.snapshot.rules.length < 50 &&
           _selectionReplacementSource(selection, layout) != null)
         ReaderParagraphAction.replace,
       if (_chapters.isNotEmpty) ReaderParagraphAction.search,
@@ -509,12 +508,9 @@ extension _ReaderPageSelection on _ReaderPageState {
     }
     await _replacementStore.load();
     if (!mounted) return;
-    if (_replacementStore.snapshot.rules.length >= 50) {
-      _showMessage('替换规则已达 50 条，请先在正文替换设置中整理');
-      return;
-    }
     _readerPanelOpen = true;
     final replacement = TextEditingController();
+    var scopeCurrentBookOnly = false;
     var saving = false;
     String? error;
     try {
@@ -542,10 +538,27 @@ extension _ReaderPageSelection on _ReaderPageState {
                       maxLength: 2048,
                       decoration: const InputDecoration(
                         labelText: '替换内容',
-                        helperText: '留空会删除匹配文字；新规则优先应用于所有小说',
+                        helperText: '留空会删除匹配文字',
                         helperMaxLines: 2,
                       ),
                     ),
+                    if (widget.title.trim().isNotEmpty)
+                      CheckboxListTile(
+                        contentPadding: EdgeInsets.zero,
+                        controlAffinity: ListTileControlAffinity.leading,
+                        value: scopeCurrentBookOnly,
+                        onChanged: saving
+                            ? null
+                            : (v) => setDialogState(
+                                () => scopeCurrentBookOnly = v ?? false,
+                              ),
+                        title: const Text('仅应用于当前书籍'),
+                        subtitle: Text(
+                          widget.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
                     if (error != null)
                       Text(
                         error!,
@@ -576,8 +589,14 @@ extension _ReaderPageSelection on _ReaderPageState {
                             rules: [
                               TextReplacementRule(
                                 id: 'selection-${DateTime.now().microsecondsSinceEpoch}',
+                                name: source.length > 24
+                                    ? '${source.substring(0, 24)}…'
+                                    : source,
                                 pattern: source,
                                 replacement: replacement.text,
+                                scope: scopeCurrentBookOnly
+                                    ? widget.title.trim()
+                                    : '',
                               ),
                               ..._replacementStore.snapshot.rules,
                             ],

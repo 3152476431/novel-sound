@@ -57,6 +57,7 @@ class ReaderDirectorySheet extends StatefulWidget {
     this.replacementStore,
     this.replacementEngine,
     this.cachedWordCount,
+    this.onResplitToc,
   });
 
   final List<Chapter> chapters;
@@ -85,6 +86,9 @@ class ReaderDirectorySheet extends StatefulWidget {
   /// Reads existing cache only. Enabling word counts must never fetch chapters.
   final Future<int?> Function(Chapter)? cachedWordCount;
 
+  /// Optional TXT TOC re-splitting action (provided only for local TXT books).
+  final VoidCallback? onResplitToc;
+
   @override
   State<ReaderDirectorySheet> createState() => _ReaderDirectorySheetState();
 }
@@ -100,7 +104,7 @@ class _TocRow {
   bool get isVolume => key.isNotEmpty;
 }
 
-enum _TocMenu { reverse, replace, wordCount, json, markdown }
+enum _TocMenu { reverse, replace, wordCount, resplitTxt, json, markdown }
 
 enum _BookmarkAction { edit, delete, copy }
 
@@ -406,15 +410,29 @@ class _ReaderDirectorySheetState extends State<ReaderDirectorySheet>
     });
     if (!_preferences.useReplace) return;
     final snapshot = _replacementStore.snapshot;
-    if (!snapshot.active) return;
+    final bookContext = TextReplacementContext(
+      bookId: widget.bookId,
+      bookTitle: widget.title,
+      bookAuthor: widget.author,
+    );
+    if (!snapshot.active ||
+        snapshot
+            .matchingRules(
+              target: TextReplacementTarget.title,
+              context: bookContext,
+            )
+            .isEmpty) {
+      return;
+    }
     final cancellation = TextReplacementCancellation();
     _replacementCancellation = cancellation;
-    unawaited(_replaceTitles(revision, snapshot, cancellation));
+    unawaited(_replaceTitles(revision, snapshot, bookContext, cancellation));
   }
 
   Future<void> _replaceTitles(
     int revision,
     TextReplacementSnapshot snapshot,
+    TextReplacementContext bookContext,
     TextReplacementCancellation cancellation,
   ) async {
     final chapters = List.of(_chapters);
@@ -434,11 +452,14 @@ class _ReaderDirectorySheetState extends State<ReaderDirectorySheet>
               for (final chapter in batch) ChapterParagraph(chapter.title),
             ],
           ),
-          // A real chapter title is excluded from body replacement by the
-          // engine. Here every block is a title, so no block is excluded.
+          // Every block in this batch is a chapter title; execute rules with
+          // `scopeTitle == true` scoped to this book.
           chapterTitle: '',
           snapshot: snapshot,
           cancellation: cancellation,
+          context: bookContext,
+          target: TextReplacementTarget.title,
+          includeTitle: false,
         );
         if (!mounted || revision != _titleRevision || cancellation.cancelled) {
           return;
@@ -658,6 +679,11 @@ class _ReaderDirectorySheetState extends State<ReaderDirectorySheet>
           await _preferences.setUseReplace(!_preferences.useReplace);
         case _TocMenu.wordCount:
           await _preferences.setLoadWordCount(!_preferences.loadWordCount);
+        case _TocMenu.resplitTxt:
+          if (!widget.embedded && mounted) {
+            Navigator.of(context).pop();
+          }
+          widget.onResplitToc?.call();
         case _TocMenu.json:
           await _exportBookmarks(markdown: false);
         case _TocMenu.markdown:
@@ -976,6 +1002,12 @@ class _ReaderDirectorySheetState extends State<ReaderDirectorySheet>
               enabled: _preferencesReady,
               child: const Text('显示字数'),
             ),
+            if (widget.onResplitToc != null)
+              const PopupMenuItem(
+                key: ValueKey('toc-menu-resplit-txt'),
+                value: _TocMenu.resplitTxt,
+                child: Text('TXT 目录规则与重切'),
+              ),
           ],
   );
 

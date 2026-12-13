@@ -10,12 +10,14 @@ import 'package:fqapp/models/media_item.dart';
 import 'package:fqapp/pages/reader_page.dart';
 import 'package:fqapp/services/app_theme_style.dart';
 import 'package:fqapp/services/app_theme.dart';
+import 'package:fqapp/services/chapter_text_formatter.dart';
 import 'package:fqapp/services/reader_device.dart';
 import 'package:fqapp/services/reader_config_values.dart';
 import 'package:fqapp/services/reader_preferences.dart';
 import 'package:fqapp/services/theme_package.dart';
 import 'package:fqapp/widgets/app_ui/app_ui_scope.dart';
 import 'package:fqapp/widgets/reader/reader_appearance_sheet.dart';
+import 'package:fqapp/widgets/reader/reader_chapter_layout.dart';
 import 'package:fqapp/widgets/reader/reader_controls.dart';
 import 'package:fqapp/widgets/reader/reader_custom_background.dart';
 import 'package:fqapp/widgets/reader/reader_page_ripple.dart';
@@ -715,39 +717,122 @@ void main() {
   });
 
   group('间距 presets', () {
-    testWidgets('a preset sets line height, paragraph and both paddings', (
-      tester,
-    ) async {
-      final changes = await _openSheet(tester);
-      await openReaderSettingsCategory(tester, 'paragraph');
+    testWidgets(
+      '紧凑 / 标准 / 宽松 presets strictly increase spacing and rendered metrics',
+      (tester) async {
+        final changes = await _openSheet(tester);
+        await openReaderSettingsCategory(tester, 'paragraph');
 
-      await tester.tap(find.byKey(const ValueKey('reader-spacing-loose')));
-      await tester.pumpAndSettle();
-      // 面板按 120ms 尾随合并写入阅读页，等合并窗口过去再取终值。
-      await tester.pump(const Duration(milliseconds: 150));
-      final loose = changes.last;
-      expect(loose.lineHeight, 1.6);
-      expect(loose.paragraphSpacing, 20);
-      expect(loose.horizontalPadding, 32);
-      expect(loose.verticalPadding, 28);
+        await tester.tap(find.byKey(const ValueKey('reader-spacing-compact')));
+        await tester.pumpAndSettle();
+        // 面板按 120ms 尾随合并写入阅读页，等合并窗口过去再取终值。
+        await tester.pump(const Duration(milliseconds: 150));
+        final compact = changes.last;
+        expect(compact.lineHeight, 1.0);
+        expect(compact.paragraphSpacing, 1.0);
+        expect(compact.horizontalPadding, 12);
+        expect(compact.verticalPadding, 8);
+        expect(compact.paddingLeft, 12);
+        expect(compact.paddingRight, 12);
+        expect(compact.paddingTop, 8);
+        expect(compact.paddingBottom, 8);
 
-      await tester.tap(find.byKey(const ValueKey('reader-spacing-compact')));
-      await tester.pumpAndSettle();
-      await tester.pump(const Duration(milliseconds: 150));
-      final compact = changes.last;
-      expect(compact.lineHeight, 1.5);
-      expect(compact.paragraphSpacing, 6);
-      expect(compact.horizontalPadding, 12);
-      expect(compact.verticalPadding, 8);
-    });
+        await tester.tap(find.byKey(const ValueKey('reader-spacing-standard')));
+        await tester.pumpAndSettle();
+        await tester.pump(const Duration(milliseconds: 150));
+        final standard = changes.last;
+        expect(standard.lineHeight, 1.2);
+        expect(standard.paragraphSpacing, 2.0);
+        expect(standard.horizontalPadding, 20);
+        expect(standard.verticalPadding, 16);
+        expect(standard.paddingLeft, 20);
+        expect(standard.paddingRight, 20);
+        expect(standard.paddingTop, 16);
+        expect(standard.paddingBottom, 16);
+
+        await tester.tap(find.byKey(const ValueKey('reader-spacing-loose')));
+        await tester.pumpAndSettle();
+        await tester.pump(const Duration(milliseconds: 150));
+        final loose = changes.last;
+        expect(loose.lineHeight, 1.6);
+        expect(loose.paragraphSpacing, 4.0);
+        expect(loose.horizontalPadding, 32);
+        expect(loose.verticalPadding, 28);
+        expect(loose.paddingLeft, 32);
+        expect(loose.paddingRight, 32);
+        expect(loose.paddingTop, 28);
+        expect(loose.paddingBottom, 28);
+
+        expect(compact.lineHeight, lessThan(standard.lineHeight));
+        expect(standard.lineHeight, lessThan(loose.lineHeight));
+        expect(compact.paragraphSpacing, lessThan(standard.paragraphSpacing));
+        expect(standard.paragraphSpacing, lessThan(loose.paragraphSpacing));
+        expect(compact.horizontalPadding, lessThan(standard.horizontalPadding));
+        expect(standard.horizontalPadding, lessThan(loose.horizontalPadding));
+        expect(compact.verticalPadding, lessThan(standard.verticalPadding));
+        expect(standard.verticalPadding, lessThan(loose.verticalPadding));
+
+        ReaderChapterLayout buildLayout(
+          ReaderPreferences prefs,
+        ) => ReaderChapterLayout(
+          title: '第一章',
+          content: ChapterContent(
+            blocks: [
+              ChapterParagraph(List.filled(6, '清晨的风从窗边吹来，带着山间草木的清香。').join()),
+              ChapterParagraph(List.filled(6, '窗外的光落在书页上，字句之间疏密分明。').join()),
+            ],
+          ),
+          spec: ReaderLayoutSpec(
+            viewport: const Size(390, 844),
+            textScaler: TextScaler.noScaling,
+            preferences: prefs,
+            fontFamily: null,
+          ),
+        );
+
+        final compactLayout = buildLayout(compact);
+        final standardLayout = buildLayout(standard);
+        final looseLayout = buildLayout(loose);
+
+        double lineStep(ReaderChapterLayout layout) {
+          final para = layout.blocks.firstWhere((b) => !b.isTitle);
+          expect(para.lines.length, greaterThanOrEqualTo(2));
+          return para.lines[1].top - para.lines[0].top;
+        }
+
+        double paragraphGap(ReaderChapterLayout layout) {
+          final paras = layout.blocks.where((b) => !b.isTitle).toList();
+          return paras[1].top - (paras[0].top + paras[0].height);
+        }
+
+        expect(lineStep(compactLayout), lessThan(lineStep(standardLayout)));
+        expect(lineStep(standardLayout), lessThan(lineStep(looseLayout)));
+        expect(
+          paragraphGap(compactLayout),
+          lessThan(paragraphGap(standardLayout)),
+        );
+        expect(
+          paragraphGap(standardLayout),
+          lessThan(paragraphGap(looseLayout)),
+        );
+      },
+    );
 
     testWidgets('标准 is selected only for the default values', (tester) async {
       await _openSheet(tester);
       await openReaderSettingsCategory(tester, 'paragraph');
+      final compact = tester.widget<ReaderSettingsChip>(
+        find.byKey(const ValueKey('reader-spacing-compact')),
+      );
       final standard = tester.widget<ReaderSettingsChip>(
         find.byKey(const ValueKey('reader-spacing-standard')),
       );
+      final loose = tester.widget<ReaderSettingsChip>(
+        find.byKey(const ValueKey('reader-spacing-loose')),
+      );
+      expect(compact.selected, isFalse);
       expect(standard.selected, isTrue);
+      expect(loose.selected, isFalse);
     });
 
     testWidgets('custom spacing selects none of the presets', (tester) async {
@@ -772,6 +857,64 @@ void main() {
         expect(chip.selected, isFalse, reason: key);
       }
     });
+
+    testWidgets('per-edge style padding override deselects 标准', (tester) async {
+      await _openSheet(
+        tester,
+        initial: const ReaderPreferences(
+          style: ReaderConfigValues({'_unitsV1': true, 'paddingLeft': 36}),
+        ),
+      );
+      await openReaderSettingsCategory(tester, 'paragraph');
+      for (final key in const [
+        'reader-spacing-compact',
+        'reader-spacing-standard',
+        'reader-spacing-loose',
+      ]) {
+        final chip = tester.widget<ReaderSettingsChip>(
+          find.byKey(ValueKey(key)),
+        );
+        expect(chip.selected, isFalse, reason: key);
+      }
+    });
+
+    testWidgets(
+      'previously saved numeric spacing values keep their meaning and stay unselected when custom',
+      (tester) async {
+        const legacySaved = ReaderPreferences(
+          lineHeight: 1.5,
+          paragraphSpacing: 6.0,
+          horizontalPadding: 12.0,
+          verticalPadding: 8.0,
+          style: ReaderConfigValues({
+            '_unitsV1': true,
+            'paddingLeft': 12.0,
+            'paddingRight': 12.0,
+            'paddingTop': 8.0,
+            'paddingBottom': 8.0,
+          }),
+        );
+        await legacySaved.save();
+        final reloaded = await ReaderPreferences.load();
+        expect(reloaded.lineHeight, 1.5);
+        expect(reloaded.paragraphSpacing, 6.0);
+        expect(reloaded.paddingLeft, 12.0);
+        expect(reloaded.paddingTop, 8.0);
+
+        await _openSheet(tester, initial: reloaded);
+        await openReaderSettingsCategory(tester, 'paragraph');
+        for (final key in const [
+          'reader-spacing-compact',
+          'reader-spacing-standard',
+          'reader-spacing-loose',
+        ]) {
+          final chip = tester.widget<ReaderSettingsChip>(
+            find.byKey(ValueKey(key)),
+          );
+          expect(chip.selected, isFalse, reason: key);
+        }
+      },
+    );
   });
 
   group('更多设置', () {

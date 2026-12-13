@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import '../services/shelf_group_store.dart';
 import '../services/shelf_store.dart';
+import 'backup_extras.dart';
 import 'media_item.dart';
 import 'reader_marks_backup.dart';
 import 'shelf_identity.dart';
@@ -37,6 +38,10 @@ class LibraryBackup {
   /// builds simply ignore the field.
   final Map<String, dynamic> groups;
   final ReaderMarksBackup? readingMarks;
+  final ReadingStatsBackup? readingStats;
+  final TextReplacementsBackup? textReplacements;
+  final ThemeBackup? themes;
+  final PortableSettingsBackup? settings;
 
   LibraryBackup._({
     required this.createdAt,
@@ -47,6 +52,10 @@ class LibraryBackup {
     this.aiData,
     this.groups = const {},
     this.readingMarks,
+    this.readingStats,
+    this.textReplacements,
+    this.themes,
+    this.settings,
   });
 
   int get episodeCount =>
@@ -75,6 +84,10 @@ class LibraryBackup {
     String? aiData,
     Map<String, dynamic> groups = const {},
     ReaderMarksBackup? readingMarks,
+    ReadingStatsBackup? readingStats,
+    TextReplacementsBackup? textReplacements,
+    ThemeBackup? themes,
+    PortableSettingsBackup? settings,
   }) {
     var excluded = 0;
     bool include(String id) {
@@ -134,6 +147,12 @@ class LibraryBackup {
       if (portableGroups.isNotEmpty) 'groups': portableGroups,
       if (readingMarks != null && !readingMarks.isEmpty)
         'readingMarks': readingMarks.toJson(),
+      if (readingStats != null && !readingStats.isEmpty)
+        'readingStats': readingStats.toJson(),
+      if (textReplacements != null && !textReplacements.isEmpty)
+        'textReplacements': textReplacements.toJson(),
+      if (themes != null && !themes.isEmpty) 'themes': themes.toJson(),
+      if (settings != null && !settings.isEmpty) 'settings': settings.toJson(),
       'ai': ?aiData,
     });
   }
@@ -202,12 +221,25 @@ class LibraryBackup {
       if (!shelfKeys.add(ShelfStore.keyOf(item))) {
         throw const FormatException('备份中有重复的收藏');
       }
+      final pinnedRaw = record['pinnedAt'];
+      final int? pinnedAt;
+      if (pinnedRaw == null) {
+        pinnedAt = null;
+      } else {
+        final parsed = _integer(pinnedRaw, '置顶时间', 8640000000000000);
+        pinnedAt = parsed > 0 ? parsed : null;
+      }
+      final note = _text(record['note'], '备注');
+      final editedFields = _editedFields(record['editedFields']);
       shelf.add(
         ShelfRecord(
           item: item,
           addedAt: DateTime.fromMillisecondsSinceEpoch(
             _integer(record['addedAt'], '收藏时间', 8640000000000000),
           ),
+          pinnedAt: pinnedAt,
+          note: note,
+          editedFields: editedFields,
         ),
       );
     }
@@ -318,7 +350,38 @@ class LibraryBackup {
       readingMarks: raw['readingMarks'] == null
           ? null
           : ReaderMarksBackup.fromJson(raw['readingMarks']),
+      readingStats: _readingStats(raw['readingStats']),
+      textReplacements: _textReplacements(raw['textReplacements']),
+      themes: _themes(raw['themes']),
+      settings: _settings(raw['settings']),
     );
+  }
+
+  static ReadingStatsBackup? _readingStats(dynamic value) {
+    if (value == null) return null;
+    final parsed = ReadingStatsBackup.fromJson(value);
+    return parsed.isEmpty ? null : parsed;
+  }
+
+  static TextReplacementsBackup? _textReplacements(dynamic value) {
+    if (value == null) return null;
+    final parsed = TextReplacementsBackup.fromJson(value);
+    return parsed.isEmpty ? null : parsed;
+  }
+
+  static ThemeBackup? _themes(dynamic value) {
+    if (value == null) return null;
+    final parsed = ThemeBackup.fromJson(value);
+    return parsed.isEmpty ? null : parsed;
+  }
+
+  static PortableSettingsBackup? _settings(dynamic value) {
+    if (value == null) return null;
+    final parsed = PortableSettingsBackup.fromJson(
+      value,
+      allowlist: portableSettingsAllowlist,
+    );
+    return parsed.isEmpty ? null : parsed;
   }
 
   Map<String, dynamic> toJson() {
@@ -341,6 +404,22 @@ class LibraryBackup {
     final marks = readingMarks;
     if (marks != null && !marks.isEmpty) {
       payload['readingMarks'] = marks.toJson();
+    }
+    final stats = readingStats;
+    if (stats != null && !stats.isEmpty) {
+      payload['readingStats'] = stats.toJson();
+    }
+    final replacements = textReplacements;
+    if (replacements != null && !replacements.isEmpty) {
+      payload['textReplacements'] = replacements.toJson();
+    }
+    final themeData = themes;
+    if (themeData != null && !themeData.isEmpty) {
+      payload['themes'] = themeData.toJson();
+    }
+    final settingsData = settings;
+    if (settingsData != null && !settingsData.isEmpty) {
+      payload['settings'] = settingsData.toJson();
     }
     if (aiData != null) payload['ai'] = aiData;
     return payload;
@@ -400,25 +479,50 @@ class LibraryBackup {
     return result;
   }
 
-  static Map<String, dynamic> _shelfJson(ShelfRecord record) => {
-    'id': record.item.id,
-    'kind': record.item.kind,
-    'title': record.item.title,
-    'cover': record.item.cover,
-    'author': record.item.author,
-    'badge': record.item.badge,
-    'ep': record.item.ep,
-    if (record.item.source != ShelfIdentity.fanqie)
-      'source': record.item.source,
-    if (record.item.intro.isNotEmpty) 'intro': record.item.intro,
-    if (record.item.categories.isNotEmpty) 'categories': record.item.categories,
-    if (record.item.creationStatus >= 0)
-      'creationStatus': record.item.creationStatus,
-    if (record.item.wordNumber > 0) 'wordNumber': record.item.wordNumber,
-    if (record.item.seriesId != null) 'seriesId': record.item.seriesId,
-    if (record.item.episodeId != null) 'episodeId': record.item.episodeId,
-    'addedAt': record.addedAt.millisecondsSinceEpoch,
-  };
+  static Map<String, dynamic> _shelfJson(ShelfRecord record) {
+    final edited = [
+      for (final field in record.editedFields)
+        if (ShelfRecord.editableFields.contains(field)) field,
+    ]..sort();
+    return {
+      'id': record.item.id,
+      'kind': record.item.kind,
+      'title': record.item.title,
+      'cover': record.item.cover,
+      'author': record.item.author,
+      'badge': record.item.badge,
+      'ep': record.item.ep,
+      if (record.item.source != ShelfIdentity.fanqie)
+        'source': record.item.source,
+      if (record.item.intro.isNotEmpty) 'intro': record.item.intro,
+      if (record.item.categories.isNotEmpty)
+        'categories': record.item.categories,
+      if (record.item.creationStatus >= 0)
+        'creationStatus': record.item.creationStatus,
+      if (record.item.wordNumber > 0) 'wordNumber': record.item.wordNumber,
+      if (record.item.seriesId != null) 'seriesId': record.item.seriesId,
+      if (record.item.episodeId != null) 'episodeId': record.item.episodeId,
+      'addedAt': record.addedAt.millisecondsSinceEpoch,
+      if (record.pinned) 'pinnedAt': record.pinnedAt,
+      if (record.note.isNotEmpty) 'note': record.note,
+      if (edited.isNotEmpty) 'editedFields': edited,
+    };
+  }
+
+  static Set<String> _editedFields(dynamic value) {
+    if (value == null) return const <String>{};
+    if (value is! List || value.length > 32) {
+      throw const FormatException('备份字段 editedFields 无效');
+    }
+    final result = <String>{};
+    for (final entry in value) {
+      if (entry is! String || !ShelfRecord.editableFields.contains(entry)) {
+        throw const FormatException('备份字段 editedFields 无效');
+      }
+      result.add(entry);
+    }
+    return result.isEmpty ? const <String>{} : Set.unmodifiable(result);
+  }
 
   /// `null`/empty means "this file has no groups"; anything else must pass the
   /// store's strict structural validation before a single restore write.

@@ -578,15 +578,19 @@ class ReaderChapterLayout {
       if (title.isNotEmpty) title,
       ...splitChapterParagraphs(body.legacyText),
     ].join('\n');
+    final effectiveTitle = replacement?.displayTitle ?? title;
     final elements = [ChapterParagraph(title), ...body.blocks];
     final display = [
-      for (final element in elements)
-        sourceIndices[element] == null
-            ? element
-            : replacement?.content.blocks[sourceIndices[element]!] ?? element,
+      for (var i = 0; i < elements.length; i++)
+        i == 0
+            ? ChapterParagraph(effectiveTitle)
+            : (sourceIndices[elements[i]] == null
+                  ? elements[i]
+                  : replacement?.content.blocks[sourceIndices[elements[i]]!] ??
+                        elements[i]),
     ];
     final ruleContexts = <int, ({String text, int start})>{
-      0: (text: title, start: 0),
+      0: (text: effectiveTitle, start: 0),
     };
     var ruleCursor = 0;
     var groupStart = 0;
@@ -623,9 +627,11 @@ class ReaderChapterLayout {
       final element = elements[elementIndex];
       final sourceText = element.readerText;
       final originalIndex = sourceIndices[element];
-      final transformed = originalIndex == null
-          ? element
-          : replacement?.content.blocks[originalIndex] ?? element;
+      final transformed = elementIndex == 0
+          ? display[0]
+          : (originalIndex == null
+                ? element
+                : replacement?.content.blocks[originalIndex] ?? element);
       final text = transformed.readerText;
       sourceBlocks.add(
         _SourceBlock(
@@ -633,9 +639,11 @@ class ReaderChapterLayout {
           sourceText,
           offset,
           text.length,
-          originalIndex == null
-              ? null
-              : replacement?.paragraphMaps[originalIndex],
+          elementIndex == 0
+              ? replacement?.titleMap
+              : (originalIndex == null
+                    ? null
+                    : replacement?.paragraphMaps[originalIndex]),
           originalIndex,
         ),
       );
