@@ -34,6 +34,7 @@ import '../services/legado_reader_bridge.dart';
 import '../services/haptic_preferences.dart';
 import '../services/library_store.dart';
 import '../services/media_history_store.dart';
+import '../services/plugin_manager.dart';
 import '../services/shelf_group_store.dart';
 import '../services/shelf_projection.dart';
 import '../services/shelf_store.dart';

@@ -9,6 +9,7 @@ import '../widgets/home/home_design.dart';
 import '../widgets/home/home_media_card.dart';
 import '../widgets/home/home_shelf.dart';
 import '../widgets/plugin_capability_degraded.dart';
+import '../widgets/plugin_source_unavailable_view.dart';
 import 'plugin_novel_pages.dart';
 
 /// Media channels supported across first-class plugin book sources.
@@ -59,9 +60,21 @@ const List<PluginMediaChannel> kPluginMediaChannels = [
 /// Reuses the built-in [HomeMediaCard] + [homeShelfDelegate] grid layout so
 /// covers, authors, heat/scores, and tags match the built-in store seamlessly.
 class PluginSourceHomeBody extends StatefulWidget {
-  const PluginSourceHomeBody({super.key, required this.plugin, this.loader});
+  const PluginSourceHomeBody({
+    super.key,
+    required this.plugin,
+    this.loader,
+    this.initialChannelId,
+    this.showChannelStrip = true,
+  });
 
   final InstalledPlugin plugin;
+
+  /// Optional initial channel (e.g. `'drama'` when hosted in the bottom Drama tab).
+  final String? initialChannelId;
+
+  /// Whether to show the 5-channel selector strip at the top.
+  final bool showChannelStrip;
 
   /// Optional test loader to inject synthetic/partial items without FFI.
   final Future<List<PluginDiscoverItem>> Function(
@@ -75,6 +88,8 @@ class PluginSourceHomeBody extends StatefulWidget {
 }
 
 class _PluginSourceHomeBodyState extends State<PluginSourceHomeBody> {
+  static final Map<String, List<PluginDiscoverItem>> _memoryFeedCache = {};
+
   List<PluginDiscoverItem> _items = const [];
   bool _loading = false;
   String? _error;
@@ -82,16 +97,24 @@ class _PluginSourceHomeBodyState extends State<PluginSourceHomeBody> {
 
   PluginMediaChannel get _channel => kPluginMediaChannels[_channelIndex];
 
+  String _cacheKey(InstalledPlugin plugin, String channelId) =>
+      '${plugin.id}@${plugin.version}::$channelId';
+
   @override
   void initState() {
     super.initState();
     _channelIndex = _defaultChannelIndex(widget.plugin);
     if (_channel.isSupportedBy(widget.plugin) && widget.plugin.supportsHome) {
-      _load();
+      _loadFromCacheOrFetch();
     }
   }
 
   int _defaultChannelIndex(InstalledPlugin plugin) {
+    final preferred = widget.initialChannelId;
+    if (preferred != null && preferred.isNotEmpty) {
+      final idx = kPluginMediaChannels.indexWhere((c) => c.id == preferred);
+      if (idx >= 0) return idx;
+    }
     for (var i = 0; i < kPluginMediaChannels.length; i++) {
       if (kPluginMediaChannels[i].isSupportedBy(plugin)) return i;
     }
@@ -101,14 +124,29 @@ class _PluginSourceHomeBodyState extends State<PluginSourceHomeBody> {
   @override
   void didUpdateWidget(covariant PluginSourceHomeBody oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.plugin.id != widget.plugin.id) {
+    if (oldWidget.plugin.id != widget.plugin.id ||
+        oldWidget.plugin.version != widget.plugin.version ||
+        oldWidget.initialChannelId != widget.initialChannelId) {
       _items = const [];
       _error = null;
       _channelIndex = _defaultChannelIndex(widget.plugin);
       if (_channel.isSupportedBy(widget.plugin) && widget.plugin.supportsHome) {
-        _load();
+        _loadFromCacheOrFetch();
       }
     }
+  }
+
+  void _loadFromCacheOrFetch() {
+    if (widget.loader == null) {
+      final cached = _memoryFeedCache[_cacheKey(widget.plugin, _channel.id)];
+      if (cached != null && cached.isNotEmpty) {
+        _items = cached;
+        _loading = false;
+        _error = null;
+        return;
+      }
+    }
+    _load();
   }
 
   Future<void> _selectChannel(int index) async {
@@ -119,7 +157,17 @@ class _PluginSourceHomeBodyState extends State<PluginSourceHomeBody> {
       _error = null;
     });
     if (_channel.isSupportedBy(widget.plugin) && widget.plugin.supportsHome) {
-      await _load();
+      final cached = widget.loader == null
+          ? _memoryFeedCache[_cacheKey(widget.plugin, _channel.id)]
+          : null;
+      if (cached != null && cached.isNotEmpty) {
+        setState(() {
+          _items = cached;
+          _loading = false;
+        });
+      } else {
+        await _load();
+      }
     }
   }
 
@@ -135,6 +183,9 @@ class _PluginSourceHomeBodyState extends State<PluginSourceHomeBody> {
               widget.plugin,
               channel: _channel.id,
             );
+      if (widget.loader == null && list.isNotEmpty) {
+        _memoryFeedCache[_cacheKey(widget.plugin, _channel.id)] = list;
+      }
       if (!mounted) return;
       setState(() {
         _items = list;
@@ -280,7 +331,7 @@ class _PluginSourceHomeBodyState extends State<PluginSourceHomeBody> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _buildChannelStrip(),
+        if (widget.showChannelStrip) _buildChannelStrip(),
         Expanded(child: content),
       ],
     );
@@ -791,6 +842,48 @@ class _PluginSourceRankPageState extends State<PluginSourceRankPage> {
                 );
               },
             ),
+    );
+  }
+}
+
+/// Drama bottom-nav tab powered strictly by the active WASM book source plugin
+/// (never directly calling Fanqie drama content APIs).
+class PluginDramaTabPage extends StatefulWidget {
+  const PluginDramaTabPage({super.key});
+
+  @override
+  State<PluginDramaTabPage> createState() => _PluginDramaTabPageState();
+}
+
+class _PluginDramaTabPageState extends State<PluginDramaTabPage> {
+  @override
+  void initState() {
+    super.initState();
+    PluginManager.instance.init();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = HomePalette.of(context);
+    return Scaffold(
+      backgroundColor: palette.canvas,
+      body: SafeArea(
+        bottom: false,
+        child: ListenableBuilder(
+          listenable: PluginManager.instance,
+          builder: (context, _) {
+            final plugin = PluginManager.instance.effectiveActivePlugin;
+            if (plugin == null) {
+              return const PluginSourceUnavailableView(featureLabel: '短剧频道');
+            }
+            return PluginSourceHomeBody(
+              plugin: plugin,
+              initialChannelId: 'drama',
+              showChannelStrip: false,
+            );
+          },
+        ),
+      ),
     );
   }
 }

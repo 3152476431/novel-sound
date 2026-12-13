@@ -38,6 +38,7 @@ import 'pages/cached_books_page.dart';
 import 'pages/drama_page.dart';
 import 'pages/library_page.dart';
 import 'pages/mine_page.dart';
+import 'pages/plugin_source_pages.dart';
 import 'pages/theme_page.dart';
 import 'services/app_log.dart';
 import 'services/logging/application_exit_info.dart';
@@ -75,7 +76,9 @@ import 'services/home_feed_cache.dart';
 import 'services/haptic_preferences.dart';
 import 'services/library_store.dart';
 import 'services/last_read_launcher.dart';
+import 'services/legado_source_store.dart';
 import 'services/legacy_ui_notice.dart';
+import 'services/plugin_manager.dart';
 import 'services/rank_cache.dart';
 import 'services/player_style_config.dart';
 import 'services/short_series_font_scale.dart';
@@ -304,6 +307,9 @@ Future<void> _loadLocalData() async {
     optional(HiveAudioDownloadStore.instance.warmUp),
     // AI 设置/缓存/反馈箱：失败只让 AI 功能退化，不能拖住阅读。
     optional(AiReadingController.instance.init),
+    // 严格书源分离模式下，启动阶段并行初始化插件与 Legado 书源，避免首帧闪烁。
+    optional(PluginManager.instance.init),
+    optional(LegadoSourceStore.instance.init),
     // 主题样式与 SharedPreferences 一并并行：两者都是启动链上的必要项，
     // 不该排在并行段之后串行等。prefs 读失败即启动失败(失败页 + 重试);
     // 样式 store 是可选外观偏好,内部吞错,读失败只回落默认外观(#421)。
@@ -1019,13 +1025,17 @@ class _RootShellState extends State<RootShell> with TickerProviderStateMixin {
       case 0:
         return HomePage(
           scrollController: _homeScroll,
-          cueLoader: ApiClient.instance.searchCue,
+          cueLoader: PluginManager.instance.sourceSeparationEnabled
+              ? null
+              : ApiClient.instance.searchCue,
         );
       case 1:
         // iOS 首版没有原生播放器实现：把短剧页换成「暂不支持」占位，
         // 避免进入播放页时触发缺失的 fqapp/native_player 通道。
         return supportsVideoPlayback
-            ? const DramaPage()
+            ? (PluginManager.instance.sourceSeparationEnabled
+                  ? const PluginDramaTabPage()
+                  : const DramaPage())
             : const UnsupportedFeaturePage(
                 icon: LucideIcons.clapperboard,
                 title: '短剧暂不支持',
@@ -1264,9 +1274,15 @@ class _RootShellState extends State<RootShell> with TickerProviderStateMixin {
           return LazyIndexedStack(
             index: index,
             children: [
-              HomePage(cueLoader: ApiClient.instance.searchCue),
+              HomePage(
+                cueLoader: PluginManager.instance.sourceSeparationEnabled
+                    ? null
+                    : ApiClient.instance.searchCue,
+              ),
               if (DramaFeaturePreferences.instance.enabled.value)
-                const DramaPage()
+                (PluginManager.instance.sourceSeparationEnabled
+                    ? const PluginDramaTabPage()
+                    : const DramaPage())
               else
                 const SizedBox.shrink(),
               LibraryPage(
@@ -1293,7 +1309,10 @@ class _RootShellState extends State<RootShell> with TickerProviderStateMixin {
     final isDramaTab = _index == 1;
     // 短剧的推荐频道压在全屏视频流上，dock 用深色玻璃；看剧/漫剧/最近/收藏
     // 是浅色页，dock 跟主题走，否则浅色外观下页面是奶白、dock 还是黑的。
-    final dramaOnVideo = isDramaTab && !dramaLightPageNotifier.value;
+    final dramaOnVideo =
+        isDramaTab &&
+        !PluginManager.instance.sourceSeparationEnabled &&
+        !dramaLightPageNotifier.value;
     // 系统导航栏（Android 底部系统自绘的那条）按当前画布取色。Flutter 的
     // light / dark 两套预设都把它写成纯黑底 + 白图标，浅色页面下会在最底部
     // 留一条突兀的黑带；短剧只有视频流（推荐）背后是视频，仍用黑。

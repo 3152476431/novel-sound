@@ -6,11 +6,13 @@ import '../pages/cached_book_reader.dart';
 import '../pages/detail_page.dart';
 import '../pages/reader_page.dart';
 import '../pages/shuqi_detail_page.dart';
+import 'book_open_preferences.dart';
 import 'chapter_cache_store.dart';
 import 'connectivity_status.dart';
 import 'imported_book_store.dart';
 import 'library_store.dart';
 import 'media_history_store.dart';
+import 'plugin_manager.dart';
 import 'reader_chapter_order.dart';
 import 'reader_history.dart';
 
@@ -174,6 +176,10 @@ Future<bool> openLastReadBook(
         ),
       ),
     );
+    return true;
+  }
+  if (PluginManager.instance.sourceSeparationEnabled) {
+    await openBookDetail(context, target, entry: BookOpenEntry.shelf);
     return true;
   }
   await Navigator.push<void>(
