@@ -2,7 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-
+import '../models/backup_extras.dart';
 import '../models/text_replacement_rule.dart';
 import 'text_replacement_engine.dart';
 
@@ -59,6 +59,34 @@ class TextReplacementStore extends ChangeNotifier {
     } catch (_) {
       warning = '无法读取替换规则，已使用默认设置';
     }
+  }
+
+  Future<void> reload() async {
+    _loaded = false;
+    _loading = null;
+    _snapshot = TextReplacementSnapshot(revision: _snapshot.revision + 1);
+    await load();
+    notifyListeners();
+  }
+
+  /// Merges missing replacement rules from [backup] (preserving local rules by id).
+  /// Validates all regexes before persisting. Returns number of added rules.
+  Future<int> mergeBackup(TextReplacementsBackup backup) async {
+    await load();
+    final existingIds = {for (final r in _snapshot.rules) r.id};
+    final missing = [
+      for (final r in backup.rules)
+        if (existingIds.add(r.id)) r,
+    ];
+    if (missing.isEmpty) return 0;
+    final combined = [..._snapshot.rules, ...missing];
+    await save(enabled: _snapshot.enabled || backup.enabled, rules: combined);
+    return missing.length;
+  }
+
+  /// Replaces the entire rule store with [backup] (used during snapshot rollback).
+  Future<void> replaceForRollback(TextReplacementsBackup backup) async {
+    await save(enabled: backup.enabled, rules: backup.rules);
   }
 
   Future<void> save({

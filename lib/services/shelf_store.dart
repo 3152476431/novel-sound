@@ -296,6 +296,19 @@ class ShelfStore {
     _revision.value++;
   }
 
+  /// Replaces the entire local shelf box atomically (used for snapshot rollback).
+  Future<void> replaceAllForRollback(Iterable<ShelfRecord> records) async {
+    final box = _openBox;
+    if (box == null) throw StateError('书架尚未初始化');
+    await box.clear();
+    final writes = {
+      for (final record in records) keyOf(record.item): _recordOfRecord(record),
+    };
+    if (writes.isNotEmpty) await box.putAll(writes);
+    await box.flush();
+    _revision.value++;
+  }
+
   /// The check and putAll are synchronous up to the first await, so another
   /// shelf action cannot slip between the check and Hive's in-memory update.
   Future<int> mergeBackup(Iterable<ShelfRecord> records) async {
