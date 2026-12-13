@@ -118,6 +118,7 @@ class LocalBookPickerPlugin : FlutterPlugin, ActivityAware,
                         "text/plain",
                         "application/epub+zip",
                         "application/pdf",
+                        "application/x-mobipocket-ebook",
                         "application/zip",
                         "application/octet-stream",
                     ),
@@ -340,7 +341,7 @@ class LocalBookPickerPlugin : FlutterPlugin, ActivityAware,
                     }
 
                     val lower = name.lowercase()
-                    if (!lower.endsWith(".txt") && !lower.endsWith(".epub") && !lower.endsWith(".pdf")) continue
+                    if (!lower.endsWith(".txt") && !lower.endsWith(".epub") && !lower.endsWith(".pdf") && !lower.endsWith(".mobi")) continue
                     if (files.size >= MAX_BATCH_FILES) {
                         truncated = true
                         break
@@ -380,7 +381,7 @@ class LocalBookPickerPlugin : FlutterPlugin, ActivityAware,
                 val count = input.read(buffer)
                 if (count < 0) break
                 total += count
-                require(total <= MAX_FILE_BYTES) { "请选择小于 32 MB 的 TXT、EPUB 或 PDF 文件" }
+                require(total <= MAX_FILE_BYTES) { "请选择小于 32 MB 的 TXT、EPUB、PDF 或 MOBI 文件" }
                 output.write(buffer, 0, count)
             }
             output.toByteArray()
