@@ -1,4 +1,5 @@
 import '../services/tablet_preferences.dart';
+
 import 'dart:async';
 
 import 'package:cupertino_ui/cupertino_ui.dart';
@@ -49,6 +50,9 @@ import 'settings_category_page.dart';
 import 'system_tts_settings_page.dart';
 import 'text_replacement_page.dart';
 import 'txt_toc_rules_page.dart';
+import '../l10n/app_localizations.dart';
+import '../services/app_locale_service.dart';
+import 'language_settings_page.dart';
 import 'theme_page.dart';
 import 'reader_preferences_page.dart';
 import 'ai_reading/settings/ai_settings_page.dart';
@@ -110,16 +114,44 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Widget _buildContent(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     final categories = <SettingsCategory>[
       SettingsCategory(
         icon: SettingsCategoryIcons.appearance,
-        title: '外观设置',
-        subtitle: isMediaDesktop ? '主题模式、OLED 纯黑' : '主题模式、平板模式、播放页布局',
+        title: l10n.settingsAppearanceTitle,
+        subtitle: isMediaDesktop
+            ? l10n.settingsAppearanceSubtitle
+            : '主题模式、语言、平板模式、播放页布局',
         // 用 builder 而不是固定 items：切到深色 / 切回浅色后，分类页重建
         // 时会重新判定，OLED 行不必退出重进就能出现或消失。
         // 播放页布局只在手机端有效（Windows/Linux 由桌面播放器承担）。
         itemsBuilder: (context) => [
           _themeModeItem(),
+          SettingsItem(
+            icon: CupertinoIcons.globe,
+            title: l10n.settingsLanguageTitle,
+            subtitle: l10n.settingsLanguageSubtitle,
+            trailingBuilder: (_) => ValueListenableBuilder<AppLocalePreference>(
+              valueListenable: AppLocaleService.instance.preference,
+              builder: (ctx, pref, _) {
+                final loc = AppLocalizations.of(ctx);
+                final label = switch (pref) {
+                  AppLocalePreference.zhCN => loc.languageSimplifiedChinese,
+                  AppLocalePreference.enUS => loc.languageEnglish,
+                  AppLocalePreference.system => loc.languageFollowSystem,
+                };
+                return Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                );
+              },
+            ),
+            onTap: (context, _) => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const LanguageSettingsPage()),
+            ),
+          ),
           SettingsItem(
             icon: CupertinoIcons.paintbrush,
             title: '主题风格',
