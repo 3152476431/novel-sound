@@ -1,4 +1,5 @@
 import '../services/tablet_preferences.dart';
+
 import 'dart:async';
 
 import 'package:cupertino_ui/cupertino_ui.dart';
@@ -38,6 +39,7 @@ import 'core_library_page.dart';
 import 'legado_source_manager_page.dart';
 import 'plugin_manager_page.dart';
 import 'api_service_page.dart';
+import 'lan_web_transfer_page.dart';
 import 'proxy_settings_page.dart';
 import 'boss_key_settings_page.dart';
 import 'playback_hotkey_settings_page.dart';
@@ -359,6 +361,15 @@ class _SettingsPageState extends State<SettingsPage> {
             onTap: (context, _) => Navigator.push(
               context,
               MaterialPageRoute(builder: (_) => const ApiServicePage()),
+            ),
+          ),
+          SettingsItem(
+            icon: CupertinoIcons.wifi,
+            title: '局域网传书',
+            subtitle: '临时 Web 书架与 TXT / EPUB 导入',
+            onTap: (context, _) => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const LanWebTransferPage()),
             ),
           ),
         ],
