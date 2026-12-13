@@ -19,6 +19,7 @@ import 'package:fqapp/services/app_theme_style.dart';
 import 'package:fqapp/services/chapter_text_formatter.dart';
 import 'package:fqapp/services/reader_bookmark_store.dart';
 import 'package:fqapp/services/reader_device.dart';
+import 'package:fqapp/services/reader_epub_document.dart';
 import 'package:fqapp/services/reader_preferences.dart';
 import 'package:fqapp/services/text_replacement_engine.dart';
 import 'package:fqapp/services/text_replacement_store.dart';
@@ -57,6 +58,53 @@ void main() {
 
   group('目录', () {
     testWidgets(
+      'publisher EPUB navigation expands and returns its fragment target',
+      (tester) async {
+        final store = await _style(AppThemeStyle.archive);
+        const navigation = [
+          ReaderEpubNavigationNode(
+            label: 'Part I',
+            sectionIndex: 0,
+            chapterId: 'c0',
+            fragment: 'part',
+            children: [
+              ReaderEpubNavigationNode(
+                label: 'Opening',
+                sectionIndex: 1,
+                chapterId: 'c1',
+                fragment: 'opening',
+                children: [],
+              ),
+            ],
+          ),
+        ];
+        ReaderEpubNavigationNode? selected;
+        await _launch<void>(
+          tester,
+          store,
+          _directory(
+            chapters: _volumes,
+            epubNavigation: navigation,
+            onEpubNavigationSelected: (entry) => selected = entry,
+          ),
+        );
+
+        await tester.tap(find.text('原书目录'));
+        await tester.pumpAndSettle();
+        expect(find.text('Part I'), findsOneWidget);
+        expect(find.text('Opening'), findsNothing);
+        await tester.tap(find.byTooltip('展开目录'));
+        await tester.pumpAndSettle();
+        expect(find.text('Opening'), findsOneWidget);
+        await tester.tap(find.text('Opening'));
+        expect(selected?.chapterId, 'c1');
+        expect(selected?.sectionIndex, 1);
+        expect(selected?.fragment, 'opening');
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
       'classic restores search/order/status/volume rows and AI/cache',
       (tester) async {
         final store = await _style(AppThemeStyle.classic);
@@ -66,6 +114,7 @@ void main() {
           _directory(chapters: _volumes, cachedIds: const {'c1'}),
         );
         expect(find.text('目录'), findsOneWidget);
+        expect(find.text('原书目录'), findsNothing);
         expect(find.text('已读 1 / 3 章 · 33.3%'), findsOneWidget);
         expect(find.byTooltip('搜索'), findsOneWidget);
         expect(
@@ -1934,6 +1983,8 @@ Widget _directory({
   List<AiChapterCheckStatus>? aiStatuses,
   int currentIndex = 0,
   ReaderThemePreset preset = ReaderThemePreset.light,
+  List<ReaderEpubNavigationNode> epubNavigation = const [],
+  ValueChanged<ReaderEpubNavigationNode>? onEpubNavigationSelected,
 }) => ReaderDirectorySheet(
   chapters: chapters,
   currentIndex: currentIndex,
@@ -1944,6 +1995,8 @@ Widget _directory({
       [_aiStatus('c1', AiChapterCheckState.checked, version: 'v1')],
   aiController: AiReadingController.instance,
   preset: preset,
+  epubNavigation: epubNavigation,
+  onEpubNavigationSelected: onEpubNavigationSelected,
 );
 
 /// Mounts the embedded sheet with a real text scale (the classic book panel
