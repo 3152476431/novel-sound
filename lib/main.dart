@@ -74,6 +74,8 @@ import 'services/drama_download_store.dart';
 import 'services/drama_downloader.dart';
 import 'services/fair_memory.dart';
 import 'services/connectivity_status.dart';
+import 'l10n/app_localizations.dart';
+import 'services/app_locale_service.dart';
 import 'services/home_feed_cache.dart';
 import 'services/haptic_preferences.dart';
 import 'services/library_store.dart';
@@ -376,6 +378,7 @@ Future<void> _loadLocalData() async {
     // Load startup default page & auto-resume after drama visibility so hidden
     // entry fallback resolves cleanly on the very first shell frame.
     StartupPreferences.instance.load(sp);
+    AppLocaleService.instance.loadFrom(sp);
     // Note: Optional preference schemas cannot block local data startup; see
     // .agents/notes/implemented/bug-fix/2026-09-17-persistent-data-and-web-cancellation.md.
     final savedTheme = sp.get(themeModeKey);
@@ -493,6 +496,7 @@ class _FqAppState extends State<FqApp> {
                     _styleStore,
                     themeTransitionEnabledNotifier,
                     softwareGpuRenderingNotifier,
+                    AppLocaleService.instance.preference,
                   ]),
                   builder: (context, _) {
                     final softwareGpu = usesSoftwareGpuRendering;
@@ -578,7 +582,8 @@ class _FqAppState extends State<FqApp> {
                         }
                         return AppLockGate(child: app);
                       },
-                      title: '什锦铺',
+                      onGenerateTitle: (context) =>
+                          AppLocalizations.of(context).appTitle,
                       debugShowCheckedModeBanner: false,
                       // OLED 纯黑只在深色下生效（浅色时 createTheme 直接忽略）。
                       theme: _theme(
@@ -599,15 +604,13 @@ class _FqAppState extends State<FqApp> {
                       themeAnimationDuration: suppressThemeTween
                           ? Duration.zero
                           : kThemeAnimationDuration,
-                      // 全 App 文案是中文，系统文本菜单（复制/粘贴/全选）与 Material
-                      // 内置文案也必须跟着中文：缺 delegates 时一律回退英文（#79）。
-                      locale: const Locale('zh', 'CN'),
-                      supportedLocales: const [
-                        Locale('zh', 'CN'),
-                        Locale('en'),
+                      locale: AppLocaleService.instance.materialLocale,
+                      supportedLocales: AppLocalizations.supportedLocales,
+                      localeResolutionCallback: AppLocaleService.resolveLocale,
+                      localizationsDelegates: const [
+                        AppLocalizations.delegate,
+                        ...GlobalMaterialLocalizations.delegates,
                       ],
-                      localizationsDelegates:
-                          GlobalMaterialLocalizations.delegates,
                       home: AppBootstrap(
                         backendStarter:
                             widget.backendStarter ??
