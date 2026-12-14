@@ -379,7 +379,9 @@ void main() {
       if (loadState == 'failed') {
         pending.completeError(StateError('chapter unavailable'));
         await pumpReaderAndSettle(tester);
-        expect(find.textContaining('chapter unavailable'), findsOneWidget);
+        expect(find.textContaining('chapter unavailable'), findsNothing);
+        expect(find.text('加载失败，请稍后重试'), findsOneWidget);
+        expect(find.text('重试').hitTestable(), findsOneWidget);
       } else if (loadState == 'not yet displayed') {
         pending.complete('A chapter that has not been displayed.');
         await tester.idle();
@@ -429,7 +431,9 @@ void main() {
 
     nextChapter.completeError(StateError('next chapter unavailable'));
     await pumpReaderAndSettle(tester);
-    expect(find.textContaining('next chapter unavailable'), findsOneWidget);
+    expect(find.textContaining('next chapter unavailable'), findsNothing);
+    expect(find.text('加载失败，请稍后重试'), findsOneWidget);
+    expect(find.widgetWithText(TextButton, '目录').hitTestable(), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump();
     expect(store.entry, saved);

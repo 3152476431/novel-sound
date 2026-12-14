@@ -8,6 +8,7 @@ import '../services/app_style_tokens.dart';
 import '../services/legado_source_store.dart';
 import '../services/plugin_manager.dart';
 import '../services/plugin_media_router.dart';
+import '../widgets/book_source_error.dart';
 import '../widgets/book_source_switcher.dart';
 import '../widgets/home/home_archive.dart';
 import '../widgets/home/home_design.dart';
@@ -145,6 +146,7 @@ class PluginSourceHomeBody extends StatefulWidget {
     this.loader,
     this.initialChannelId,
     this.showChannelStrip = true,
+    this.hasHomeToolbar = false,
   });
 
   final InstalledPlugin plugin;
@@ -154,6 +156,7 @@ class PluginSourceHomeBody extends StatefulWidget {
 
   /// Whether to show the 5-channel selector strip at the top.
   final bool showChannelStrip;
+  final bool hasHomeToolbar;
 
   /// Optional test loader to inject synthetic/partial items without FFI.
   final Future<List<PluginDiscoverItem>> Function(
@@ -172,7 +175,7 @@ class _PluginSourceHomeBodyState extends State<PluginSourceHomeBody> {
 
   List<PluginDiscoverItem> _items = const [];
   bool _loading = false;
-  String? _error;
+  Object? _error;
   int _channelIndex = 0;
   int _loadSeq = 0;
 
@@ -350,7 +353,7 @@ class _PluginSourceHomeBodyState extends State<PluginSourceHomeBody> {
       if (!mounted || activeSeq != _loadSeq) return;
       setState(() {
         if (_items.isEmpty) {
-          _error = e.toString();
+          _error = e;
         }
         _loading = false;
       });
@@ -370,6 +373,7 @@ class _PluginSourceHomeBodyState extends State<PluginSourceHomeBody> {
                 'plugin_media_channel_${kPluginMediaChannels[i].id}',
               ),
               avatar: Icon(kPluginMediaChannels[i].icon, size: 16),
+              showCheckmark: false,
               label: Text(kPluginMediaChannels[i].label),
               selected: _channelIndex == i,
               onSelected: (_) => _selectChannel(i),
@@ -402,21 +406,12 @@ class _PluginSourceHomeBodyState extends State<PluginSourceHomeBody> {
         child: const HomeSkeleton(),
       );
     } else if (_error != null && _items.isEmpty) {
-      content = Center(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(24, 24, 24, 110),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                '加载插件「${_channel.label}」失败：$_error',
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 12),
-              FilledButton.tonal(onPressed: _load, child: const Text('重试')),
-            ],
-          ),
-        ),
+      content = BookSourceError(
+        title: '${_channel.label}频道暂时无法打开',
+        error: _error!,
+        onRetry: _load,
+        onSwitchSource: () => showBookSourceSwitcherSheet(context),
+        bottomInset: homeBottomClearance(context),
       );
     } else {
       final kind = pluginChannelToKind(_channel.id);
@@ -436,14 +431,19 @@ class _PluginSourceHomeBodyState extends State<PluginSourceHomeBody> {
               physics: const AlwaysScrollableScrollPhysics(),
               slivers: [
                 SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(
-                    homeGutter,
-                    8,
-                    homeGutter,
-                    12,
-                  ),
+                  padding: widget.hasHomeToolbar
+                      ? const EdgeInsets.symmetric(horizontal: homeGutter)
+                      : const EdgeInsets.fromLTRB(
+                          homeGutter,
+                          8,
+                          homeGutter,
+                          12,
+                        ),
                   sliver: SliverToBoxAdapter(
-                    child: _PluginSourceBanner(plugin: widget.plugin),
+                    child: _PluginSourceBanner(
+                      plugin: widget.plugin,
+                      hasHomeToolbar: widget.hasHomeToolbar,
+                    ),
                   ),
                 ),
                 if (_items.isEmpty)
@@ -499,13 +499,55 @@ class _PluginSourceHomeBodyState extends State<PluginSourceHomeBody> {
 }
 
 class _PluginSourceBanner extends StatelessWidget {
-  const _PluginSourceBanner({required this.plugin});
+  const _PluginSourceBanner({
+    required this.plugin,
+    required this.hasHomeToolbar,
+  });
 
   final InstalledPlugin plugin;
+  final bool hasHomeToolbar;
 
   @override
   Widget build(BuildContext context) {
     final palette = HomePalette.of(context);
+    final rankings = TextButton.icon(
+      onPressed: () => Navigator.push(
+        context,
+        MaterialPageRoute<void>(
+          builder: (_) => PluginSourceRankPage(plugin: plugin),
+        ),
+      ),
+      icon: Icon(
+        plugin.supportsRankings ? Icons.leaderboard_outlined : Icons.block,
+        size: 17,
+      ),
+      label: Text(plugin.supportsRankings ? '榜单' : '不支持榜单'),
+    );
+    if (hasHomeToolbar) {
+      final unavailable = [
+        if (!plugin.supportsSearch) '搜索',
+        if (!plugin.supportsCategories) '分类',
+      ];
+      return Row(
+        children: [
+          Expanded(
+            child: Text(
+              unavailable.isEmpty ? '推荐作品' : '当前书源不支持${unavailable.join('、')}',
+              style: unavailable.isEmpty
+                  ? Theme.of(context).textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    )
+                  : Theme.of(
+                      context,
+                    ).textTheme.bodySmall?.copyWith(color: palette.muted),
+            ),
+          ),
+          Flexible(
+            child: Align(alignment: Alignment.centerRight, child: rankings),
+          ),
+        ],
+      );
+    }
     final caps = plugin.capabilityLabels.join(' / ');
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
@@ -582,23 +624,7 @@ class _PluginSourceBanner extends StatelessWidget {
                   );
                 },
               ),
-              ActionChip(
-                avatar: Icon(
-                  plugin.supportsRankings
-                      ? Icons.leaderboard_outlined
-                      : Icons.block,
-                  size: 16,
-                ),
-                label: Text(plugin.supportsRankings ? '榜单' : '榜单(未支持)'),
-                onPressed: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute<void>(
-                      builder: (_) => PluginSourceRankPage(plugin: plugin),
-                    ),
-                  );
-                },
-              ),
+              rankings,
             ],
           ),
         ],
@@ -624,7 +650,7 @@ class _PluginSourceCategoryPageState extends State<PluginSourceCategoryPage> {
 
   List<PluginCategoryItem> _categories = const [];
   bool _loading = false;
-  String? _error;
+  Object? _error;
 
   String get _cacheKey => '${widget.plugin.id}@${widget.plugin.version}';
 
@@ -659,7 +685,7 @@ class _PluginSourceCategoryPageState extends State<PluginSourceCategoryPage> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = e.toString();
+        _error = e;
         _loading = false;
       });
     }
@@ -680,16 +706,7 @@ class _PluginSourceCategoryPageState extends State<PluginSourceCategoryPage> {
           : _loading
           ? const Center(child: CircularProgressIndicator())
           : _error != null
-          ? Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text('加载分类失败：$_error'),
-                  const SizedBox(height: 12),
-                  FilledButton.tonal(onPressed: _load, child: const Text('重试')),
-                ],
-              ),
-            )
+          ? BookSourceError(title: '未能打开分类', error: _error!, onRetry: _load)
           : LayoutBuilder(
               builder: (context, constraints) {
                 final cols = constraints.maxWidth >= 900
@@ -790,7 +807,7 @@ class _PluginSourceRankPageState extends State<PluginSourceRankPage> {
 
   List<PluginRankItem> _items = const [];
   bool _loading = false;
-  String? _error;
+  Object? _error;
 
   String get _cacheKey => '${widget.plugin.id}@${widget.plugin.version}';
 
@@ -829,7 +846,7 @@ class _PluginSourceRankPageState extends State<PluginSourceRankPage> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = e.toString();
+        _error = e;
         _loading = false;
       });
     }
@@ -857,16 +874,7 @@ class _PluginSourceRankPageState extends State<PluginSourceRankPage> {
           : _loading
           ? const Center(child: CircularProgressIndicator())
           : _error != null
-          ? Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text('加载榜单失败：$_error'),
-                  const SizedBox(height: 12),
-                  FilledButton.tonal(onPressed: _load, child: const Text('重试')),
-                ],
-              ),
-            )
+          ? BookSourceError(title: '未能打开榜单', error: _error!, onRetry: _load)
           : ListView.separated(
               padding: const EdgeInsets.all(homeGutter),
               itemCount: _items.length,
@@ -1115,7 +1123,7 @@ class PluginBookCommentsSection extends StatefulWidget {
 class _PluginBookCommentsSectionState extends State<PluginBookCommentsSection> {
   List<PluginCommentItem> _comments = const [];
   bool _loading = false;
-  String? _error;
+  Object? _error;
 
   @override
   void initState() {
@@ -1143,7 +1151,7 @@ class _PluginBookCommentsSectionState extends State<PluginBookCommentsSection> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = e.toString();
+        _error = e;
         _loading = false;
       });
     }
@@ -1165,10 +1173,7 @@ class _PluginBookCommentsSectionState extends State<PluginBookCommentsSection> {
       );
     }
     if (_error != null) {
-      return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        child: Text('评论加载失败：$_error'),
-      );
+      return BookSourceError(title: '未能打开评论', error: _error!, onRetry: _load);
     }
     if (_comments.isEmpty) {
       return const Padding(

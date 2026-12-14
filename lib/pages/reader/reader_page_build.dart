@@ -1345,8 +1345,19 @@ extension _ReaderPageBuild on _ReaderPageState {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
+          if (_chapters.isNotEmpty) ...[
+            Text(
+              _chapter.title,
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                color: textColor,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 8),
+          ],
           Text(
-            _error ?? '加载失败',
+            _error ?? '正文加载失败',
             textAlign: TextAlign.center,
             style: TextStyle(
               color: textColor ?? Theme.of(context).colorScheme.error,

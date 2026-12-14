@@ -504,7 +504,7 @@ extension _ReaderPageChapterLoading on _ReaderPageState {
       if (!mounted || generation != _loadGeneration) return;
       _stopAutoTurn();
       _setState(() {
-        _error = '$e';
+        _error = userFacingError(e);
         _loading = false;
         _chapterTurnRequest = null;
       });

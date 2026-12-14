@@ -10,7 +10,7 @@ import '../../pages/rss_subscriptions_page.dart';
 import '../home/home_design.dart';
 import '../home/home_shelf.dart';
 
-/// 手机「我的」的两个主要工具入口。
+/// 手机「我的」的主要工具入口。
 ///
 /// 复用桌面入口相同的路由，进入统一离线缓存清单。
 class ClassicMinePrimaryTools extends StatelessWidget {
@@ -63,7 +63,6 @@ class ClassicMinePrimaryTools extends StatelessWidget {
   }
 }
 
-/// 半格工具：最小 56dp 触控高度，文案在格内折行以免横向溢出。
 class _PrimaryTool extends StatelessWidget {
   final IconData icon;
   final String label;
@@ -85,22 +84,17 @@ class _PrimaryTool extends StatelessWidget {
       child: ConstrainedBox(
         constraints: const BoxConstraints(minHeight: 56),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          child: Row(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Icon(icon, size: 18, color: palette.ink),
-              const SizedBox(width: 8),
-              Flexible(
-                child: Text(
-                  label,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 14,
-                    height: 1.3,
-                    color: palette.ink,
-                  ),
-                ),
+              const SizedBox(height: 4),
+              Text(
+                label,
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 14, height: 1.3, color: palette.ink),
               ),
             ],
           ),

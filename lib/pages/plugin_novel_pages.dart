@@ -5,6 +5,7 @@ import '../services/library_store.dart';
 import '../services/plugin_manager.dart';
 import '../services/plugin_media_router.dart';
 import '../services/shelf_store.dart';
+import '../widgets/book_source_error.dart';
 import '../widgets/home/home_design.dart';
 import '../widgets/home/home_media_card.dart';
 import '../widgets/home/home_shelf.dart';
@@ -55,14 +56,28 @@ class _PluginNovelSearchPageState extends State<PluginNovelSearchPage> {
   );
   List<PluginDiscoverItem> _results = const [];
   bool _loading = false;
-  String? _error;
-  bool _searched = false;
+  Object? _error;
+  String? _query;
+  int _searchRevision = 0;
+
+  void _onQueryChanged(String value) {
+    if (_query == null || value.trim() == _query) return;
+    setState(() {
+      _searchRevision++;
+      _query = null;
+      _loading = false;
+      _error = null;
+      _results = const [];
+    });
+  }
 
   @override
   void initState() {
     super.initState();
     if (widget.initialQuery.trim().isNotEmpty) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _doSearch());
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _doSearch();
+      });
     }
   }
 
@@ -73,26 +88,28 @@ class _PluginNovelSearchPageState extends State<PluginNovelSearchPage> {
   }
 
   Future<void> _doSearch() async {
-    final q = _ctrl.text.trim();
-    if (q.isEmpty) return;
+    final query = _ctrl.text.trim();
+    if (query.isEmpty || _loading) return;
+    final revision = _searchRevision;
+    FocusScope.of(context).unfocus();
     setState(() {
       _loading = true;
       _error = null;
-      _searched = true;
+      _query = query;
     });
     try {
       final items = widget.searchLoader != null
-          ? await widget.searchLoader!(widget.plugin, q)
-          : await PluginManager.instance.search(widget.plugin, q);
-      if (!mounted) return;
+          ? await widget.searchLoader!(widget.plugin, query)
+          : await PluginManager.instance.search(widget.plugin, query);
+      if (!mounted || _searchRevision != revision) return;
       setState(() {
         _results = items;
         _loading = false;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || _searchRevision != revision) return;
       setState(() {
-        _error = e.toString();
+        _error = e;
         _loading = false;
       });
     }
@@ -113,10 +130,12 @@ class _PluginNovelSearchPageState extends State<PluginNovelSearchPage> {
                 Expanded(
                   child: TextField(
                     controller: _ctrl,
+                    autofocus: widget.initialQuery.trim().isEmpty,
+                    onChanged: _onQueryChanged,
                     textInputAction: TextInputAction.search,
                     onSubmitted: (_) => _doSearch(),
                     decoration: InputDecoration(
-                      hintText: '输入关键词搜索小说',
+                      hintText: '书名或作者',
                       prefixIcon: const Icon(Icons.search, size: 20),
                       border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(12),
@@ -126,8 +145,14 @@ class _PluginNovelSearchPageState extends State<PluginNovelSearchPage> {
                   ),
                 ),
                 const SizedBox(width: 8),
-                FilledButton(
-                  onPressed: _loading ? null : _doSearch,
+                ValueListenableBuilder<TextEditingValue>(
+                  valueListenable: _ctrl,
+                  builder: (context, value, child) => FilledButton(
+                    onPressed: _loading || value.text.trim().isEmpty
+                        ? null
+                        : _doSearch,
+                    child: child,
+                  ),
                   child: const Text('搜索'),
                 ),
               ],
@@ -137,20 +162,22 @@ class _PluginNovelSearchPageState extends State<PluginNovelSearchPage> {
             child: _loading
                 ? const Center(child: CircularProgressIndicator())
                 : _error != null
-                ? Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Text(
-                        '搜索失败：$_error',
-                        style: const TextStyle(color: Colors.red),
-                      ),
-                    ),
+                ? BookSourceError(
+                    title: '未能搜索「$_query」',
+                    error: _error!,
+                    onRetry: _doSearch,
                   )
                 : _results.isEmpty
                 ? Center(
-                    child: Text(
-                      _searched ? '未找到结果' : '输入关键词后点击搜索',
-                      style: TextStyle(color: palette.muted),
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.all(homeGutter),
+                      child: Text(
+                        _query == null
+                            ? '在「${widget.plugin.name}」中找书'
+                            : '未找到「$_query」\n试试更短的书名或作者名',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: palette.muted),
+                      ),
                     ),
                   )
                 : ListView.separated(
@@ -343,7 +370,7 @@ class _PluginNovelDetailPageState extends State<PluginNovelDetailPage> {
   bool _inShelf = false;
   bool _expandIntro = false;
   bool _reverseOrder = false;
-  String? _error;
+  Object? _error;
 
   String get _scopedBookId =>
       historyStorageKeyFor(widget.bookId, 'book', source: widget.plugin.id);
@@ -414,7 +441,7 @@ class _PluginNovelDetailPageState extends State<PluginNovelDetailPage> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = e.toString();
+        _error = e;
         _loading = false;
       });
     }
@@ -432,7 +459,7 @@ class _PluginNovelDetailPageState extends State<PluginNovelDetailPage> {
   void _openInMainReader(int index) {
     if (!widget.plugin.supportsContent) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('当前书源「${widget.plugin.name}」未声明「正文」能力（已降级）')),
+        SnackBar(content: Text('「${widget.plugin.name}」不提供正文，请切换书源后再找这本书')),
       );
       return;
     }
@@ -514,22 +541,7 @@ class _PluginNovelDetailPageState extends State<PluginNovelDetailPage> {
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _error != null && _detail == null && init == null
-          ? Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text('加载详情失败：$_error', textAlign: TextAlign.center),
-                    const SizedBox(height: 12),
-                    FilledButton.tonal(
-                      onPressed: _load,
-                      child: const Text('重试'),
-                    ),
-                  ],
-                ),
-              ),
-            )
+          ? BookSourceError(title: '未能打开作品详情', error: _error!, onRetry: _load)
           : CustomScrollView(
               slivers: [
                 SliverToBoxAdapter(
@@ -657,6 +669,12 @@ class _PluginNovelDetailPageState extends State<PluginNovelDetailPage> {
                         ),
                         const SizedBox(height: 12),
                         // Primary action bar
+                        if (_error != null)
+                          BookSourceError(
+                            title: '未能加载完整详情和目录',
+                            error: _error!,
+                            onRetry: _load,
+                          ),
                         Wrap(
                           spacing: 10,
                           runSpacing: 8,
@@ -701,7 +719,7 @@ class _PluginNovelDetailPageState extends State<PluginNovelDetailPage> {
                                     : Icons.bookmark_border,
                                 size: 18,
                               ),
-                              label: Text(_inShelf ? '已在书架' : '加入书架'),
+                              label: Text(_inShelf ? '移出书架' : '加入书架'),
                             ),
                             OutlinedButton.icon(
                               onPressed: () {
@@ -770,32 +788,34 @@ class _PluginNovelDetailPageState extends State<PluginNovelDetailPage> {
                           ),
                         ],
                         const SizedBox(height: 14),
-                        Row(
-                          children: [
-                            Text(
-                              '目录（共 ${_chapters.length} 章）',
-                              style: TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w700,
-                                color: palette.ink,
-                              ),
-                            ),
-                            const Spacer(),
-                            if (_chapters.isNotEmpty)
-                              TextButton.icon(
-                                onPressed: () => setState(
-                                  () => _reverseOrder = !_reverseOrder,
+                        if (_error == null)
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  '目录（共 ${_chapters.length} 章）',
+                                  style: TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w700,
+                                    color: palette.ink,
+                                  ),
                                 ),
-                                icon: const Icon(Icons.swap_vert, size: 17),
-                                label: Text(_reverseOrder ? '倒序' : '正序'),
                               ),
-                          ],
-                        ),
+                              if (_chapters.isNotEmpty)
+                                TextButton.icon(
+                                  onPressed: () => setState(
+                                    () => _reverseOrder = !_reverseOrder,
+                                  ),
+                                  icon: const Icon(Icons.swap_vert, size: 17),
+                                  label: Text(_reverseOrder ? '倒序' : '正序'),
+                                ),
+                            ],
+                          ),
                       ],
                     ),
                   ),
                 ),
-                if (_chapters.isEmpty)
+                if (_error == null && _chapters.isEmpty)
                   SliverToBoxAdapter(
                     child: Padding(
                       padding: const EdgeInsets.symmetric(
@@ -805,7 +825,7 @@ class _PluginNovelDetailPageState extends State<PluginNovelDetailPage> {
                       child: Text(
                         widget.plugin.supportsChapters
                             ? '暂无章节目录'
-                            : '当前书源未声明「目录」能力（已降级）',
+                            : '当前书源不提供章节目录',
                         style: TextStyle(color: palette.muted),
                       ),
                     ),

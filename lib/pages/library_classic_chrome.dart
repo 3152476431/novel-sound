@@ -1,5 +1,43 @@
 part of 'library_page.dart';
 
+class _ShelfActionIcon extends StatelessWidget {
+  const _ShelfActionIcon({required this.icon, required this.label, this.color});
+
+  final IconData icon;
+  final String label;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    final foreground = color ?? IconTheme.of(context).color;
+    return ExcludeSemantics(
+      child: SizedBox.square(
+        dimension: 38,
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, size: 20, color: foreground),
+            const SizedBox(height: 2),
+            Flexible(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 11,
+                    height: 1.2,
+                    color: foreground,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 /// Restored from the pre-archive shelf chrome (f329399). Only action wiring and
 /// the compact access to newer filters/groups differ from the original UI.
 mixin _LibraryClassicChrome on _LibraryShelfViews {
@@ -99,26 +137,34 @@ mixin _LibraryClassicChrome on _LibraryShelfViews {
             key: const Key('shelf-in-search-toggle'),
             tooltip: '架内搜索',
             onPressed: _toggleShelfSearch,
+            iconSize: 38,
             style: IconButton.styleFrom(
               foregroundColor: _shelfSearchOpen || _hasShelfSearch
                   ? HomePalette.accentOf(context)
                   : palette.ink,
-              padding: const EdgeInsets.all(8),
+              padding: const EdgeInsets.all(5),
               minimumSize: const Size(48, 48),
             ),
-            icon: const Icon(Icons.manage_search, size: 22),
+            icon: const _ShelfActionIcon(
+              icon: Icons.manage_search,
+              label: '搜架内',
+            ),
           ),
         if (!(isWindowsDesktop && DesktopShellScope.hasFrameOf(context))) ...[
           IconButton(
             key: const Key('library-search-button'),
-            tooltip: '搜索',
+            tooltip: '书城搜索',
             onPressed: _openSearch,
+            iconSize: 38,
             style: IconButton.styleFrom(
               foregroundColor: palette.ink,
-              padding: const EdgeInsets.all(8),
+              padding: const EdgeInsets.all(5),
               minimumSize: const Size(48, 48),
             ),
-            icon: const Icon(LucideIcons.search, size: 21),
+            icon: const _ShelfActionIcon(
+              icon: LucideIcons.search,
+              label: '搜书城',
+            ),
           ),
           const SizedBox(width: 6),
         ],
@@ -169,7 +215,11 @@ mixin _LibraryClassicChrome on _LibraryShelfViews {
               width: 48,
               height: 48,
               child: Center(
-                child: Icon(LucideIcons.ellipsis, size: 22, color: palette.ink),
+                child: _ShelfActionIcon(
+                  icon: LucideIcons.ellipsis,
+                  label: '更多',
+                  color: palette.ink,
+                ),
               ),
             ),
           ),
