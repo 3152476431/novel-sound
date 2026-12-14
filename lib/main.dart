@@ -34,7 +34,7 @@ import 'services/ios_platform.dart';
 import 'pages/home_page.dart';
 import 'pages/api_service_page.dart';
 import 'pages/audio_page.dart';
-import 'pages/cached_books_page.dart';
+import 'pages/cached_library_page.dart';
 import 'pages/drama_page.dart';
 import 'pages/library_page.dart';
 import 'pages/mine_page.dart';
@@ -1498,7 +1498,9 @@ class _RootShellState extends State<RootShell> with TickerProviderStateMixin {
                 TextButton.icon(
                   onPressed: () => Navigator.push(
                     context,
-                    MaterialPageRoute(builder: (_) => const CachedBooksPage()),
+                    MaterialPageRoute(
+                      builder: (_) => const CachedLibraryPage(),
+                    ),
                   ),
                   icon: const Icon(LucideIcons.download),
                   label: const Text('离线阅读'),

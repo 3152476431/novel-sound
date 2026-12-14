@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -5,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:fqapp/models/media_item.dart';
 import 'package:fqapp/services/chapter_cache_store.dart';
+import 'package:fqapp/services/chapter_download.dart';
 
 void main() {
   late Directory directory;
@@ -337,6 +339,30 @@ void main() {
   );
 
   test(
+    'clear fences a chapter and catalogue write already in flight',
+    () async {
+      final store = ChapterCacheStore();
+      final book = _book('a');
+      await store.saveBook(book);
+      final token = store.writeToken(book.id);
+      final pendingWrite = store.writeIfCurrent(
+        token: token,
+        bookId: book.id,
+        chapterId: 'late',
+        title: '迟到章节',
+        text: '删除后返回的正文',
+      );
+      final pendingCatalogue = store.saveBookIfCurrent(book, token: token);
+
+      await store.clear(bookId: book.id);
+      expect(await pendingWrite, isFalse);
+      expect(await pendingCatalogue, isFalse);
+      expect(await store.read(bookId: book.id, chapterId: 'late'), isNull);
+      expect(await store.cachedBook(book.id), isNull);
+    },
+  );
+
+  test(
     'an access-time write failure does not hide readable offline text',
     () async {
       final store = ChapterCacheStore(hive: _ReadOnlyHive());
@@ -344,6 +370,55 @@ void main() {
         await store.read(bookId: 'a', chapterId: 'same'),
         'Readable content',
       );
+    },
+  );
+
+  test(
+    'clearing waits out an active pinned download without restoring it',
+    () async {
+      final store = ChapterCacheStore();
+      final entered = Completer<void>();
+      final response = Completer<String>();
+      final download = ChapterDownload(
+        cache: store,
+        book: _book('a'),
+        loader: (_) {
+          entered.complete();
+          return response.future;
+        },
+      );
+      addTearDown(download.dispose);
+
+      final running = download.start(startIndex: 0, count: 1, pin: true);
+      await entered.future;
+      await store.clear(bookId: 'a');
+      response.complete('下载完成后的迟到正文');
+      await running;
+
+      expect(await store.read(bookId: 'a', chapterId: 'same'), isNull);
+      expect(await store.cachedBook('a'), isNull);
+      expect(await store.savedCatalogue('a'), isNull);
+      expect(download.value.running, isFalse);
+    },
+  );
+
+  test(
+    'clear deliberately removes chapters the user pinned for offline use',
+    () async {
+      final store = ChapterCacheStore();
+      await store.write(
+        bookId: 'a',
+        chapterId: 'same',
+        title: '第一章',
+        text: '固定离线章节',
+        pinned: true,
+      );
+      expect((await store.books()).single.pinned, isTrue);
+
+      await store.clear(bookId: 'a');
+
+      expect(await store.cachedChapterIds('a'), isEmpty);
+      expect(await store.books(), isEmpty);
     },
   );
 
