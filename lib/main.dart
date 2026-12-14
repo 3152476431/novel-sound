@@ -1090,6 +1090,7 @@ class _RootShellState extends State<RootShell> with TickerProviderStateMixin {
     // 短剧频道在推荐（视频流）与浅色页之间切换时，悬浮 dock 和系统导航栏
     // 要跟着换肤，所以停在壳层的 build 里监听。
     dramaLightPageNotifier.addListener(_onDramaChromeChanged);
+    PluginManager.instance.addListener(_onDramaChromeChanged);
     // 墨水屏切换后重建壳层:部分子组件据此降级动效。
     einkModeNotifier.addListener(_onEinkModeChanged);
     // 初始可见页：页面据此决定是否暂停播放器/定时器。
@@ -1273,6 +1274,7 @@ class _RootShellState extends State<RootShell> with TickerProviderStateMixin {
   @override
   void dispose() {
     dramaLightPageNotifier.removeListener(_onDramaChromeChanged);
+    PluginManager.instance.removeListener(_onDramaChromeChanged);
     einkModeNotifier.removeListener(_onEinkModeChanged);
     DramaFeaturePreferences.instance.enabled.removeListener(
       _onDramaFeatureChanged,
@@ -1336,10 +1338,14 @@ class _RootShellState extends State<RootShell> with TickerProviderStateMixin {
     final isDramaTab = _index == 1;
     // 短剧的推荐频道压在全屏视频流上，dock 用深色玻璃；看剧/漫剧/最近/收藏
     // 是浅色页，dock 跟主题走，否则浅色外观下页面是奶白、dock 还是黑的。
+    final activeDramaPlugin = PluginManager.instance.effectiveActivePlugin;
+    final pluginDramaReady =
+        !PluginManager.instance.sourceSeparationEnabled ||
+        (activeDramaPlugin != null &&
+            (activeDramaPlugin.supportsDrama ||
+                activeDramaPlugin.supportsDiscover));
     final dramaOnVideo =
-        isDramaTab &&
-        !PluginManager.instance.sourceSeparationEnabled &&
-        !dramaLightPageNotifier.value;
+        isDramaTab && pluginDramaReady && !dramaLightPageNotifier.value;
     // 系统导航栏（Android 底部系统自绘的那条）按当前画布取色。Flutter 的
     // light / dark 两套预设都把它写成纯黑底 + 白图标，浅色页面下会在最底部
     // 留一条突兀的黑带；短剧只有视频流（推荐）背后是视频，仍用黑。

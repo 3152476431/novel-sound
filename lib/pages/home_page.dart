@@ -532,12 +532,29 @@ class _HomePageState extends ConsumerState<HomePage> {
                         onSearch: _openSearch,
                         onCategory: _openCategory,
                       ),
-                    const Padding(
-                      padding: EdgeInsets.fromLTRB(16, 0, 16, 4),
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: BookSourceSwitcherChip(),
-                      ),
+                    ListenableBuilder(
+                      listenable: Listenable.merge([
+                        PluginManager.instance,
+                        LegadoSourceStore.instance,
+                      ]),
+                      builder: (context, _) {
+                        final hasActivePlugin =
+                            LegadoSourceStore.instance.activeSource == null &&
+                            PluginManager.instance.effectiveActivePlugin !=
+                                null;
+                        // When PluginSourceHomeBody is active on mobile, it
+                        // places BookSourceSwitcherChip in one slim row right
+                        // beneath the v1.0.207 HomeTabBar. Keep the chip here
+                        // for unavailable/Legado/legacy states.
+                        if (hasActivePlugin) return const SizedBox.shrink();
+                        return const Padding(
+                          padding: EdgeInsets.fromLTRB(16, 0, 16, 4),
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: BookSourceSwitcherChip(),
+                          ),
+                        );
+                      },
                     ),
                     ListenableBuilder(
                       listenable: Listenable.merge([
@@ -579,11 +596,15 @@ class _HomePageState extends ConsumerState<HomePage> {
                         final effectivePlugin =
                             PluginManager.instance.effectiveActivePlugin;
                         if (effectivePlugin != null) {
+                          final hasToolbar =
+                              !(isWindowsDesktop &&
+                                  DesktopShellScope.hasFrameOf(context));
                           return PluginSourceHomeBody(
                             plugin: effectivePlugin,
-                            hasHomeToolbar:
-                                !(isWindowsDesktop &&
-                                    DesktopShellScope.hasFrameOf(context)),
+                            hasHomeToolbar: hasToolbar,
+                            leadingAction: hasToolbar
+                                ? const BookSourceSwitcherChip()
+                                : null,
                           );
                         }
                         if (PluginManager.instance.sourceSeparationEnabled) {

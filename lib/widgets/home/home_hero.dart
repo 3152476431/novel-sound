@@ -35,7 +35,7 @@ class HomeHero extends StatefulWidget {
   /// 左端与网格、分区头同一条 16dp 竖线。
   static const double maxToolbarWidth = 1120;
 
-  static const String searchHint = '搜书名或作者';
+  static const String searchHint = '请输入书名或作者名';
 
   /// 官方 `@string/gl`。
   static const String categoryLabel = '分类';
@@ -156,11 +156,11 @@ class _HomeHeroState extends State<HomeHero> {
                   ),
                 ),
               ),
-              const SizedBox(width: 8),
               if (widget.onCategory != null) ...[
+                const SizedBox(width: 12),
                 _categoryPill(palette, barHeight, barRadius, barBorder),
-                const SizedBox(width: 8),
               ],
+              const SizedBox(width: 8),
               const HomeThemeButton(),
             ],
           ),

@@ -110,13 +110,17 @@ void main() {
         isTrue,
       );
       expect(
-        tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+        tester
+            .widget<TextButton>(find.byKey(const Key('search-submit')))
+            .onPressed,
         isNull,
       );
       await tester.enterText(field, ' 1984 ');
       await tester.pump();
       expect(
-        tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+        tester
+            .widget<TextButton>(find.byKey(const Key('search-submit')))
+            .onPressed,
         isNotNull,
       );
       await tester.tap(find.text('搜索'));
@@ -193,7 +197,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('暂无章节目录'), findsNothing);
       expect(find.textContaining('UPSTREAM_ERROR'), findsNothing);
-      expect(find.text('加入书架'), findsOneWidget);
+      expect(find.byKey(const Key('detail_shelf_button')), findsOneWidget);
       await tester.tap(find.text('重试'));
       await tester.pumpAndSettle();
       expect(find.text('暂无章节目录'), findsOneWidget);
@@ -340,13 +344,14 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(StoryCover), findsOneWidget);
-      expect(find.text('卖报小郎君'), findsOneWidget);
-      expect(find.text('已完结'), findsOneWidget);
-      expect(find.text('380.0万字'), findsOneWidget);
-      expect(find.text('9.6分'), findsOneWidget);
-      expect(find.text('#探案'), findsOneWidget);
+      expect(find.textContaining('卖报小郎君'), findsOneWidget);
+      expect(find.textContaining('完结'), findsWidgets);
+      expect(find.textContaining('380万字'), findsOneWidget);
+      expect(find.textContaining('9.6'), findsOneWidget);
+      expect(find.text('探案'), findsOneWidget);
+      expect(find.text('官方全媒体书源'), findsOneWidget);
       expect(find.text('开始阅读'), findsOneWidget);
-      expect(find.text('目录（共 2 章）'), findsOneWidget);
+      expect(find.text('完结 共2章'), findsOneWidget);
       expect(find.text('第一章 牢狱之灾'), findsOneWidget);
     },
   );

@@ -15,8 +15,10 @@ import '../widgets/home/home_design.dart';
 import '../widgets/home/home_media_card.dart';
 import '../widgets/home/home_shelf.dart';
 import '../widgets/home/home_skeleton.dart';
+import '../widgets/home/home_tab_bar.dart';
 import '../widgets/plugin_capability_degraded.dart';
 import '../widgets/plugin_source_unavailable_view.dart';
+import 'drama_page.dart';
 import 'legado_book_pages.dart';
 import 'plugin_novel_pages.dart';
 import 'search_page.dart';
@@ -147,6 +149,7 @@ class PluginSourceHomeBody extends StatefulWidget {
     this.initialChannelId,
     this.showChannelStrip = true,
     this.hasHomeToolbar = false,
+    this.leadingAction,
   });
 
   final InstalledPlugin plugin;
@@ -157,6 +160,10 @@ class PluginSourceHomeBody extends StatefulWidget {
   /// Whether to show the 5-channel selector strip at the top.
   final bool showChannelStrip;
   final bool hasHomeToolbar;
+
+  /// Optional compact action placed at the start of the slim utility bar
+  /// (e.g. [BookSourceSwitcherChip] on [HomePage]).
+  final Widget? leadingAction;
 
   /// Optional test loader to inject synthetic/partial items without FFI.
   final Future<List<PluginDiscoverItem>> Function(
@@ -361,26 +368,16 @@ class _PluginSourceHomeBodyState extends State<PluginSourceHomeBody> {
   }
 
   Widget _buildChannelStrip() {
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.fromLTRB(homeGutter, 6, homeGutter, 4),
-      child: Row(
-        children: [
-          for (var i = 0; i < kPluginMediaChannels.length; i++) ...[
-            if (i > 0) const SizedBox(width: 8),
-            ChoiceChip(
-              key: ValueKey(
-                'plugin_media_channel_${kPluginMediaChannels[i].id}',
-              ),
-              avatar: Icon(kPluginMediaChannels[i].icon, size: 16),
-              showCheckmark: false,
-              label: Text(kPluginMediaChannels[i].label),
-              selected: _channelIndex == i,
-              onSelected: (_) => _selectChannel(i),
-            ),
-          ],
-        ],
-      ),
+    return HomeTabBar(
+      selectedIndex: _channelIndex,
+      onSelect: (index) => unawaited(_selectChannel(index)),
+      categories: [
+        for (final ch in kPluginMediaChannels) HomeCategory(ch.label),
+      ],
+      tabKeys: [
+        for (final ch in kPluginMediaChannels)
+          ValueKey('plugin_media_channel_${ch.id}'),
+      ],
     );
   }
 
@@ -432,7 +429,7 @@ class _PluginSourceHomeBodyState extends State<PluginSourceHomeBody> {
               slivers: [
                 SliverPadding(
                   padding: widget.hasHomeToolbar
-                      ? const EdgeInsets.symmetric(horizontal: homeGutter)
+                      ? const EdgeInsets.fromLTRB(homeGutter, 4, homeGutter, 6)
                       : const EdgeInsets.fromLTRB(
                           homeGutter,
                           8,
@@ -443,6 +440,7 @@ class _PluginSourceHomeBodyState extends State<PluginSourceHomeBody> {
                     child: _PluginSourceBanner(
                       plugin: widget.plugin,
                       hasHomeToolbar: widget.hasHomeToolbar,
+                      leadingAction: widget.leadingAction,
                     ),
                   ),
                 ),
@@ -502,10 +500,12 @@ class _PluginSourceBanner extends StatelessWidget {
   const _PluginSourceBanner({
     required this.plugin,
     required this.hasHomeToolbar,
+    this.leadingAction,
   });
 
   final InstalledPlugin plugin;
   final bool hasHomeToolbar;
+  final Widget? leadingAction;
 
   @override
   Widget build(BuildContext context) {
@@ -517,9 +517,14 @@ class _PluginSourceBanner extends StatelessWidget {
           builder: (_) => PluginSourceRankPage(plugin: plugin),
         ),
       ),
+      style: TextButton.styleFrom(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        minimumSize: const Size(0, 32),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      ),
       icon: Icon(
         plugin.supportsRankings ? Icons.leaderboard_outlined : Icons.block,
-        size: 17,
+        size: 16,
       ),
       label: Text(plugin.supportsRankings ? '榜单' : '不支持榜单'),
     );
@@ -530,21 +535,23 @@ class _PluginSourceBanner extends StatelessWidget {
       ];
       return Row(
         children: [
-          Expanded(
-            child: Text(
-              unavailable.isEmpty ? '推荐作品' : '当前书源不支持${unavailable.join('、')}',
-              style: unavailable.isEmpty
-                  ? Theme.of(context).textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w600,
-                    )
-                  : Theme.of(
-                      context,
-                    ).textTheme.bodySmall?.copyWith(color: palette.muted),
-            ),
-          ),
-          Flexible(
-            child: Align(alignment: Alignment.centerRight, child: rankings),
-          ),
+          if (leadingAction != null)
+            Flexible(child: leadingAction!)
+          else if (unavailable.isNotEmpty)
+            Expanded(
+              child: Text(
+                '当前书源不支持${unavailable.join('、')}',
+                style: Theme.of(
+                  context,
+                ).textTheme.bodySmall?.copyWith(color: palette.muted),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            )
+          else
+            const Spacer(),
+          if (leadingAction != null) const Spacer(),
+          rankings,
         ],
       );
     }
@@ -1059,28 +1066,37 @@ class _PluginDramaTabPageState extends State<PluginDramaTabPage> {
   @override
   Widget build(BuildContext context) {
     final palette = HomePalette.of(context);
-    return Scaffold(
-      backgroundColor: palette.canvas,
-      body: SafeArea(
-        bottom: false,
-        child: ListenableBuilder(
-          listenable: PluginManager.instance,
-          builder: (context, _) {
-            final plugin = PluginManager.instance.effectiveActivePlugin;
-            if (plugin == null) {
-              return const PluginSourceUnavailableView(
+    return ListenableBuilder(
+      listenable: PluginManager.instance,
+      builder: (context, _) {
+        final plugin = PluginManager.instance.effectiveActivePlugin;
+        if (plugin == null) {
+          return Scaffold(
+            backgroundColor: palette.canvas,
+            body: const SafeArea(
+              bottom: false,
+              child: PluginSourceUnavailableView(
                 featureLabel: '短剧频道',
                 reserveBottomDockClearance: true,
-              );
-            }
-            return PluginSourceHomeBody(
-              plugin: plugin,
-              initialChannelId: 'drama',
-              showChannelStrip: false,
-            );
-          },
-        ),
-      ),
+              ),
+            ),
+          );
+        }
+        if (!plugin.supportsDrama && !plugin.supportsDiscover) {
+          return Scaffold(
+            backgroundColor: palette.canvas,
+            body: SafeArea(
+              bottom: false,
+              child: PluginCapabilityDegradedView(
+                plugin: plugin,
+                capabilityLabel: '短剧频道',
+                onSwitchSource: () => showBookSourceSwitcherSheet(context),
+              ),
+            ),
+          );
+        }
+        return DramaPage(pluginSource: plugin);
+      },
     );
   }
 }
