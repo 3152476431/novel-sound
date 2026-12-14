@@ -765,6 +765,10 @@ mixin _LibraryPageActions on _LibraryPageStateBase {
     MediaItem item, {
     required bool importedResume,
   }) async {
+    if (await RssReaderBridge.openFromShelfOrHistory(context, item) ||
+        !mounted) {
+      return;
+    }
     if (LegadoReaderBridge.isLegadoItem(item)) {
       await LegadoReaderBridge.openFromShelfOrHistory(context, item);
       return;
