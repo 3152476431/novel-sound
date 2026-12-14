@@ -233,6 +233,7 @@ mixin _ReaderPageFields on State<ReaderPage> {
   final Map<String, Future<_LoadedChapter>> _chapterRequests = {};
   final Map<String, int> _chapterCacheRevisions = {};
   final Map<String, Future<void>> _chapterRefreshes = {};
+  final Set<String> _manualChapterRefreshes = {};
   Future<void>? _catalogFuture;
   late final ReaderHistory _history = ReaderHistory(_readerStore);
   late final ReaderDevice _device = widget.readerDevice ?? ReaderDevice();

@@ -1101,6 +1101,15 @@ extension _ReaderPageBuild on _ReaderPageState {
                 label: '缓存',
                 onPressed: () => Navigator.pop(menu, 'cache'),
               ),
+            if (_canRefreshCurrentOnlineChapter)
+              GlassMenuItem(
+                key: ValueKey('${keyPrefix}reader-refresh-chapter'),
+                icon: LucideIcons.refresh_cw,
+                label: _refreshingCurrentChapter ? '正在刷新本章…' : '刷新本章',
+                enabled: !_refreshingCurrentChapter,
+                order: 1,
+                onPressed: () => Navigator.pop(menu, 'refresh-chapter'),
+              ),
             if (!_loading &&
                 _error == null &&
                 _ideas.total > 0 &&
@@ -1109,7 +1118,7 @@ extension _ReaderPageBuild on _ReaderPageState {
                 key: ValueKey('${keyPrefix}reader-toolbar-chapter-comments'),
                 icon: CupertinoIcons.chat_bubble,
                 label: '本章评论',
-                order: 1,
+                order: 2,
                 onPressed: () => Navigator.pop(menu, 'comments'),
               ),
             GlassMenuItem(
@@ -1118,7 +1127,7 @@ extension _ReaderPageBuild on _ReaderPageState {
                   ? CupertinoIcons.bookmark_fill
                   : CupertinoIcons.bookmark,
               label: inShelf(_shelfEntry) ? '已在书架' : '加入书架',
-              order: 2,
+              order: 3,
               onPressed: () => Navigator.pop(menu, 'shelf'),
             ),
             // The default eight tools leave bookmark management in overflow.
@@ -1127,7 +1136,7 @@ extension _ReaderPageBuild on _ReaderPageState {
                 key: ValueKey('${keyPrefix}reader-bookmarks-entry'),
                 icon: CupertinoIcons.bookmark,
                 label: '书签',
-                order: 3,
+                order: 4,
                 onPressed: () => Navigator.pop(menu, 'bookmarks'),
               ),
             if (includeDisplayEntries && !_loading && _progressReady)
@@ -1135,7 +1144,7 @@ extension _ReaderPageBuild on _ReaderPageState {
                 key: ValueKey('${keyPrefix}reader-find-entry'),
                 icon: CupertinoIcons.search,
                 label: '本章查找',
-                order: 4,
+                order: 5,
                 onPressed: () => Navigator.pop(menu, 'find'),
               ),
             // 经典主题的菜单只保留动作项；阅读设置与隐藏控件分别由底板“设置”
@@ -1145,7 +1154,7 @@ extension _ReaderPageBuild on _ReaderPageState {
                 key: ValueKey('${keyPrefix}reader-more-settings'),
                 icon: CupertinoIcons.textformat,
                 label: '阅读设置',
-                order: 4,
+                order: 5,
                 onPressed: () => Navigator.pop(menu, 'settings'),
               ),
             if (includeDisplayEntries)
@@ -1153,7 +1162,7 @@ extension _ReaderPageBuild on _ReaderPageState {
                 key: ValueKey('${keyPrefix}reader-more-hide'),
                 icon: CupertinoIcons.chevron_up,
                 label: '专注阅读 · 隐藏控件',
-                order: 5,
+                order: 6,
                 onPressed: () => Navigator.pop(menu, 'hide'),
               ),
           ],
@@ -1169,6 +1178,8 @@ extension _ReaderPageBuild on _ReaderPageState {
         await _showCache();
       case 'comments':
         await _showIdeas(focusParaIndex: _chapterEndParagraph());
+      case 'refresh-chapter':
+        await _refreshCurrentOnlineChapter();
       case 'shelf':
         await toggleShelf(context, _shelfEntry);
       case 'bookmarks':

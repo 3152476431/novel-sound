@@ -348,6 +348,12 @@ void main() {
       expect(button.unavailable, isFalse);
       expect(find.byTooltip('缓存'), findsNothing);
       expect(find.byKey(const ValueKey('reader-action-listen')), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('reader-header-more')));
+      await pumpReaderAndSettle(tester);
+      expect(
+        find.byKey(const ValueKey('reader-refresh-chapter')),
+        findsNothing,
+      );
       expect(tester.takeException(), isNull);
     },
   );

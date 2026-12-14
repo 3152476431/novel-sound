@@ -196,6 +196,7 @@ void main() {
       expect(reader.bookId, 'shuqi:34078');
       expect(reader.startIndex, 0);
       expect(reader.localOnly, isTrue);
+      expect(reader.canRefreshChapter, isFalse);
       expect(reader.chapterCache, same(cache.memory));
       expect(reader.shelfItem!.id, '34078');
       expect(reader.shelfItem!.source, shuqiSourceId);

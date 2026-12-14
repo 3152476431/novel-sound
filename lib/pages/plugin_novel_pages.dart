@@ -455,6 +455,7 @@ class _PluginNovelDetailPageState extends State<PluginNovelDetailPage> {
           chapters: readerChapters,
           startIndex: index,
           localOnly: true,
+          canRefreshChapter: true,
           shelfItem: _buildShelfItem(),
           chapterLoader: (chapter) async {
             final res = await PluginManager.instance.content(
