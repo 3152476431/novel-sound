@@ -18,6 +18,7 @@ import '../models/media_item.dart';
 import '../models/txt_toc_rule.dart';
 import 'chapter_text_formatter.dart';
 import 'local_pdf_document.dart';
+import 'local_mobi_parser.dart';
 import 'reader_epub_document.dart';
 import 'txt_text_pipeline.dart';
 import 'txt_toc_rule_store.dart';
@@ -538,6 +539,8 @@ class ImportedBookStore {
                   ? 'txt'
                   : fileName.toLowerCase().endsWith('.pdf')
                   ? 'pdf'
+                  : fileName.toLowerCase().endsWith('.mobi')
+                  ? 'mobi'
                   : 'epub',
             );
             if (knownHashes.contains(hash) ||
@@ -619,7 +622,7 @@ class ImportedBookStore {
     final byteLength = sourceByteLength ?? bytes.lengthInBytes;
     if (byteLength < 0) throw const FormatException('文件长度无效');
     if (byteLength > _maxBookFileBytes) {
-      throw const FormatException('请选择小于 32 MB 的 TXT、EPUB 或 PDF 文件');
+      throw const FormatException('请选择小于 32 MB 的 TXT、EPUB、PDF 或 MOBI 文件');
     }
     final isTxt = fileName.toLowerCase().endsWith('.txt');
     final sourceText = isTxt
@@ -739,6 +742,12 @@ class ImportedBookStore {
         }
       } else if (parsed.format == 'pdf') {
         sourceFile = 'source.pdf';
+        sourceSha256 = sha256.convert(bytes).toString();
+        await File(
+          '${staging.path}${Platform.pathSeparator}$sourceFile',
+        ).writeAsBytes(bytes, flush: true);
+      } else if (parsed.format == 'mobi') {
+        sourceFile = 'source.mobi';
         sourceSha256 = sha256.convert(bytes).toString();
         await File(
           '${staging.path}${Platform.pathSeparator}$sourceFile',
@@ -1235,7 +1244,8 @@ ParsedImportedBook parseImportedBookBytes({
   }
   if (extension == 'epub') return _parseEpub(title, bytes);
   if (extension == 'pdf') return _parsePdf(title, bytes);
-  throw const FormatException('仅支持 TXT、EPUB 和 PDF 文件');
+  if (extension == 'mobi') return _parseMobi(title, bytes);
+  throw const FormatException('仅支持 TXT、EPUB、PDF 和 MOBI 文件');
 }
 
 ParsedImportedBook _parsePdf(String fileTitle, Uint8List bytes) {
@@ -1253,6 +1263,29 @@ ParsedImportedBook _parsePdf(String fileTitle, Uint8List bytes) {
     author: cleanedAuthor,
     format: 'pdf',
     chapters: chapters,
+  );
+}
+
+ParsedImportedBook _parseMobi(String fileTitle, Uint8List bytes) {
+  final parsed = parseLocalMobiBytes(fallbackTitle: fileTitle, bytes: bytes);
+  return ParsedImportedBook(
+    title: parsed.title,
+    author: parsed.author,
+    format: 'mobi',
+    cover: parsed.coverBytes != null && parsed.coverExtension != null
+        ? ParsedBookCover(
+            bytes: parsed.coverBytes!,
+            extension: parsed.coverExtension!,
+          )
+        : null,
+    chapters: [
+      for (final ch in parsed.chapters)
+        ParsedBookChapter(
+          title: ch.title,
+          text: ch.text,
+          volumeName: ch.volumeName,
+        ),
+    ],
   );
 }
 

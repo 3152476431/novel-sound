@@ -1583,11 +1583,12 @@ class DesktopPlatform with WindowListener {
       acceptedTypeGroups: [
         _openTypeGroup(
           label: '本地书籍',
-          extensions: ['txt', 'epub', 'pdf'],
+          extensions: ['txt', 'epub', 'pdf', 'mobi'],
           iosTypes: [
             'public.plain-text',
             'org.idpf.epub-container',
             'com.adobe.pdf',
+            'com.amazon.mobipocket-ebook',
           ],
         ),
       ],
@@ -1601,11 +1602,12 @@ class DesktopPlatform with WindowListener {
       acceptedTypeGroups: [
         _openTypeGroup(
           label: '本地书籍',
-          extensions: ['txt', 'epub', 'pdf'],
+          extensions: ['txt', 'epub', 'pdf', 'mobi'],
           iosTypes: [
             'public.plain-text',
             'org.idpf.epub-container',
             'com.adobe.pdf',
+            'com.amazon.mobipocket-ebook',
           ],
         ),
       ],
@@ -1662,7 +1664,8 @@ class DesktopPlatform with WindowListener {
             final lower = name.toLowerCase();
             if (!lower.endsWith('.txt') &&
                 !lower.endsWith('.epub') &&
-                !lower.endsWith('.pdf')) {
+                !lower.endsWith('.pdf') &&
+                !lower.endsWith('.mobi')) {
               continue;
             }
             if (files.length >= 500) {
