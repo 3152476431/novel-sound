@@ -1,4 +1,5 @@
 import 'platform_channel.dart';
+
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
@@ -17,6 +18,7 @@ import '../models/media_item.dart';
 import '../models/txt_toc_rule.dart';
 import 'chapter_text_formatter.dart';
 import 'reader_epub_document.dart';
+import 'txt_text_pipeline.dart';
 import 'txt_toc_rule_store.dart';
 import 'txt_toc_splitter.dart';
 
@@ -39,6 +41,8 @@ const _maxCoverDocumentBytes = 1024 * 1024;
 const _maxCoverImageEdge = 1600;
 const _maxCoverAlphaScanPixels = 512 * 1000;
 const _coverJpegQuality = 90;
+
+typedef TxtEncodingSelector = Future<TxtEncoding?> Function(String fileName);
 const _coverFilePattern = r'^cover\.(?:png|jpg|svg)$';
 const _coverHint =
     r'(?:^|[/_.~\-])(cover|frontcover|titlepage|title-page)(?:$|[/_.~\-])';
@@ -61,6 +65,7 @@ class ImportedBook {
   final String directory;
   final String? coverFile;
   final String? sourceFile;
+  final String? originalSourceFile;
   final String? tocRuleId;
   final String? tocRuleName;
   final String? tocRulePattern;
@@ -80,6 +85,7 @@ class ImportedBook {
     required List<Chapter> chapters,
     required List<String> chapterFiles,
     this.sourceFile,
+    this.originalSourceFile,
     this.tocRuleId,
     this.tocRuleName,
     this.tocRulePattern,
@@ -121,6 +127,7 @@ class ImportedBook {
     'addedAt': addedAt.millisecondsSinceEpoch,
     'cover': coverFile,
     if (sourceFile != null) 'sourceFile': sourceFile,
+    if (originalSourceFile != null) 'originalSourceFile': originalSourceFile,
     if (tocRuleId != null) 'tocRuleId': tocRuleId,
     if (tocRuleName != null) 'tocRuleName': tocRuleName,
     if (tocRulePattern != null) 'tocRulePattern': tocRulePattern,
@@ -138,6 +145,14 @@ class ImportedBook {
         },
     ],
   };
+}
+
+@immutable
+class ImportedTxtOriginal {
+  const ImportedTxtOriginal({required this.bytes, required this.isExactBytes});
+
+  final Uint8List bytes;
+  final bool isExactBytes;
 }
 
 /// One parsed chapter before it is stored in the app-private directory.
@@ -301,6 +316,7 @@ class ImportedBookStore {
   Future<ImportedBook?> pickAndImport({
     TxtTocRule? tocRule,
     String? customTocPattern,
+    TxtEncodingSelector? selectTxtEncoding,
   }) async {
     final selected = await _picker.invokeMapMethod<Object?, Object?>(
       'pickBookFile',
@@ -310,6 +326,7 @@ class ImportedBookStore {
       selected,
       tocRule: tocRule,
       customTocPattern: customTocPattern,
+      selectTxtEncoding: selectTxtEncoding,
     );
   }
 
@@ -355,6 +372,7 @@ class ImportedBookStore {
     TxtTocRule? tocRule,
     String? customTocPattern,
     List<TxtTocRule>? enabledTocRules,
+    TxtEncodingSelector? selectTxtEncoding,
   }) async {
     final fileName = selected['name']?.toString() ?? '';
     final decodedText = selected['text'] is String
@@ -371,11 +389,11 @@ class ImportedBookStore {
         : null;
     final isTxt = fileName.toLowerCase().endsWith('.txt');
     if (fileName.isEmpty ||
-        (isTxt && (decodedText == null || sourceByteLength == null)) ||
+        (isTxt && (decodedText == null && bytes == null)) ||
         (!isTxt && bytes == null)) {
       throw const FormatException('无法读取所选文件');
     }
-    return importBytes(
+    return _importWithEncodingChoice(
       fileName: fileName,
       bytes: bytes ?? Uint8List(0),
       decodedText: decodedText,
@@ -383,7 +401,45 @@ class ImportedBookStore {
       tocRule: tocRule,
       customTocPattern: customTocPattern,
       enabledTocRules: enabledTocRules,
+      selectTxtEncoding: selectTxtEncoding,
     );
+  }
+
+  Future<ImportedBook> _importWithEncodingChoice({
+    required String fileName,
+    required Uint8List bytes,
+    String? decodedText,
+    int? sourceByteLength,
+    TxtTocRule? tocRule,
+    String? customTocPattern,
+    List<TxtTocRule>? enabledTocRules,
+    TxtEncodingSelector? selectTxtEncoding,
+  }) async {
+    try {
+      return await importBytes(
+        fileName: fileName,
+        bytes: bytes,
+        decodedText: decodedText,
+        sourceByteLength: sourceByteLength,
+        tocRule: tocRule,
+        customTocPattern: customTocPattern,
+        enabledTocRules: enabledTocRules,
+      );
+    } on TxtEncodingSelectionRequired {
+      final selected = await selectTxtEncoding?.call(fileName);
+      if (selected == null) {
+        throw const FormatException('已取消编码选择，未导入文件');
+      }
+      return importBytes(
+        fileName: fileName,
+        bytes: bytes,
+        txtEncoding: selected,
+        sourceByteLength: sourceByteLength,
+        tocRule: tocRule,
+        customTocPattern: customTocPattern,
+        enabledTocRules: enabledTocRules,
+      );
+    }
   }
 
   /// Imports a list of picked book descriptors sequentially (keeping peak
@@ -396,6 +452,7 @@ class ImportedBookStore {
     void Function(BatchImportProgress progress)? onProgress,
     bool Function()? isCancelled,
     Future<void> Function(ImportedBook book)? onBookImported,
+    TxtEncodingSelector? selectTxtEncoding,
   }) async {
     await TxtTocRuleStore.instance.load();
     final enabledRules = TxtTocRuleStore.instance.enabledRules;
@@ -485,13 +542,14 @@ class ImportedBookStore {
             }
           }
 
-          final book = await importBytes(
+          final book = await _importWithEncodingChoice(
             fileName: fileName,
             bytes: bytes,
             decodedText: decodedText,
             sourceByteLength: sourceByteLength,
             tocRule: effectiveRule,
             enabledTocRules: enabledRules,
+            selectTxtEncoding: selectTxtEncoding,
           );
           if (book.sourceSha256 != null) knownHashes.add(book.sourceSha256!);
           knownLegacyKeys.add((book.title.trim().toLowerCase(), book.format));
@@ -523,6 +581,7 @@ class ImportedBookStore {
     String? decodedText,
   }) {
     if (isTxt) {
+      if (bytes.isNotEmpty) return sha256.convert(bytes).toString();
       final text = decodedText ?? _decodeText(bytes);
       return sha256.convert(utf8.encode(normalizeTxtSource(text))).toString();
     }
@@ -543,6 +602,7 @@ class ImportedBookStore {
     required String fileName,
     required Uint8List bytes,
     String? decodedText,
+    TxtEncoding? txtEncoding,
     int? sourceByteLength,
     TxtTocRule? tocRule,
     String? customTocPattern,
@@ -556,12 +616,21 @@ class ImportedBookStore {
     if (byteLength > _maxBookFileBytes) {
       throw const FormatException('请选择小于 32 MB 的 TXT 或 EPUB 文件');
     }
+    final isTxt = fileName.toLowerCase().endsWith('.txt');
+    final sourceText = isTxt
+        ? bytes.isNotEmpty
+              ? decodeTxtBytes(bytes, encoding: txtEncoding)
+              : decodedText
+        : decodedText;
+    if (isTxt && sourceText == null) {
+      throw const FormatException('无法读取 TXT 正文');
+    }
     final rulesForSplit = enabledTocRules ?? TxtTocRule.builtInRules;
     final parsedData = await Isolate.run<Map<String, Object?>>(() {
       final parsed = parseImportedBookBytes(
         fileName: fileName,
         bytes: bytes,
-        decodedText: decodedText,
+        decodedText: sourceText,
         tocRule: tocRule,
         customTocPattern: customTocPattern,
         enabledTocRules: rulesForSplit,
@@ -647,13 +716,22 @@ class ImportedBookStore {
       }
       String? sourceFile;
       String? sourceSha256;
+      String? originalSourceFile;
       if (parsed.format == 'txt' && parsed.normalizedTxtSource != null) {
         sourceFile = 'source.txt';
         final txtBytes = utf8.encode(parsed.normalizedTxtSource!);
-        sourceSha256 = sha256.convert(txtBytes).toString();
+        sourceSha256 = bytes.isNotEmpty
+            ? sha256.convert(bytes).toString()
+            : sha256.convert(txtBytes).toString();
         await File(
           '${staging.path}${Platform.pathSeparator}$sourceFile',
         ).writeAsBytes(txtBytes, flush: true);
+        if (bytes.isNotEmpty) {
+          originalSourceFile = 'original.txt';
+          await File(
+            '${staging.path}${Platform.pathSeparator}$originalSourceFile',
+          ).writeAsBytes(bytes, flush: true);
+        }
       } else if (parsed.format == 'epub') {
         sourceSha256 = sha256.convert(bytes).toString();
         final source = File(
@@ -684,6 +762,7 @@ class ImportedBookStore {
         directory: target.path,
         coverFile: coverFile,
         sourceFile: sourceFile,
+        originalSourceFile: originalSourceFile,
         tocRuleId: parsed.tocRuleId,
         tocRuleName: parsed.tocRuleName,
         tocRulePattern: parsed.tocRulePattern,
@@ -735,6 +814,31 @@ class ImportedBookStore {
     final reconstructed = parts.join('\n\n').trim();
     if (reconstructed.isEmpty) throw const FormatException('本地 TXT 正文不可用');
     return reconstructed;
+  }
+
+  /// Returns the exact imported TXT bytes when this manifest retains them.
+  /// Older imports keep their historical normalized source and return null.
+  Future<Uint8List?> readTxtOriginalBytes(String id) async {
+    final record = await book(id);
+    if (record == null || record.format != 'txt') return null;
+    final fileName = record.originalSourceFile;
+    if (fileName == null) return null;
+    final file = File('${record.directory}${Platform.pathSeparator}$fileName');
+    if (!await file.exists()) return null;
+    return file.readAsBytes();
+  }
+
+  /// Preserves original bytes for new imports, with an explicit UTF-8
+  /// reconstruction path for pre-existing manifests that never retained them.
+  Future<ImportedTxtOriginal> readTxtOriginalForExport(String id) async {
+    final exact = await readTxtOriginalBytes(id);
+    if (exact != null) {
+      return ImportedTxtOriginal(bytes: exact, isExactBytes: true);
+    }
+    return ImportedTxtOriginal(
+      bytes: Uint8List.fromList(utf8.encode(await readTxtSource(id))),
+      isExactBytes: false,
+    );
   }
 
   /// Atomically rewrites a TXT book's chapter files and `book.json` using the
@@ -792,6 +896,19 @@ class ImportedBookStore {
           );
         }
       }
+      String? originalSourceFile = existing.originalSourceFile;
+      if (originalSourceFile != null) {
+        final oldOriginal = File(
+          '${bookDir.path}${Platform.pathSeparator}$originalSourceFile',
+        );
+        if (await oldOriginal.exists()) {
+          await oldOriginal.copy(
+            '${staging.path}${Platform.pathSeparator}$originalSourceFile',
+          );
+        } else {
+          originalSourceFile = null;
+        }
+      }
       final updated = ImportedBook._(
         id: existing.id,
         title: existing.title,
@@ -801,6 +918,7 @@ class ImportedBookStore {
         directory: bookDir.path,
         coverFile: existing.coverFile,
         sourceFile: 'source.txt',
+        originalSourceFile: originalSourceFile,
         tocRuleId: split.ruleId,
         tocRuleName: split.ruleName,
         tocRulePattern: split.rulePattern,
@@ -1006,6 +1124,7 @@ class ImportedBookStore {
       directory: existing.directory,
       coverFile: nextCoverFile,
       sourceFile: existing.sourceFile,
+      originalSourceFile: existing.originalSourceFile,
       tocRuleId: existing.tocRuleId,
       tocRuleName: existing.tocRuleName,
       tocRulePattern: existing.tocRulePattern,
@@ -1076,6 +1195,7 @@ ParsedImportedBook parseImportedBookBytes({
   required String fileName,
   required Uint8List bytes,
   String? decodedText,
+  TxtEncoding? txtEncoding,
   TxtTocRule? tocRule,
   String? customTocPattern,
   List<TxtTocRule> enabledTocRules = TxtTocRule.builtInRules,
@@ -1083,7 +1203,7 @@ ParsedImportedBook parseImportedBookBytes({
   final extension = fileName.toLowerCase().split('.').last;
   final title = _fileTitle(fileName);
   if (extension == 'txt') {
-    final text = decodedText ?? _decodeText(bytes);
+    final text = decodedText ?? decodeTxtBytes(bytes, encoding: txtEncoding);
     return _parseTxt(
       title,
       text,
@@ -1914,7 +2034,7 @@ String _resolveArchiveHref(String baseDirectory, String href) =>
 
 String _decodeXmlBytes(List<int> bytes) => decodeReaderEpubText(bytes);
 
-String _decodeText(Uint8List bytes) => _decodeXmlBytes(bytes);
+String _decodeText(Uint8List bytes) => decodeTxtBytes(bytes);
 
 String _fileTitle(String fileName) {
   final leaf = fileName.replaceAll('\\', '/').split('/').last;

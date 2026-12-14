@@ -115,6 +115,8 @@ void main() {
       await pumpReaderAndSettle(tester);
       await tester.tap(find.byKey(const Key('cached_book_export_shuqi:abc')));
       await pumpReaderAndSettle(tester);
+      await tester.tap(find.byKey(const ValueKey('txt-export-confirm')));
+      await pumpReaderAndSettle(tester);
       expect(find.textContaining('书旗缓存标识无效'), findsOneWidget);
       expect(fanqieCalls, 0);
       expect(sink.texts, isEmpty);
@@ -475,6 +477,8 @@ void main() {
       await pumpReaderAndSettle(tester);
       await tester.tap(find.byKey(const Key('cached_book_export_shuqi:34078')));
       await pumpReaderAndSettle(tester);
+      await tester.tap(find.byKey(const ValueKey('txt-export-confirm')));
+      await pumpReaderAndSettle(tester);
       expect(fanqieCalls, 0);
       expect(requests, ['toc:34078', 'chapter:34078:20']);
       expect(sink.texts, ['# 第一章\n书旗缓存正文\n\n# 第二章\n书旗新章正文\n\n']);
@@ -510,6 +514,8 @@ void main() {
       await pumpReaderAndSettle(tester);
       final button = find.byKey(const Key('cached_book_export_shuqi:34078'));
       await tester.tap(button);
+      await pumpReaderAndSettle(tester);
+      await tester.tap(find.byKey(const ValueKey('txt-export-confirm')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 20));
       expect(find.byTooltip('取消导出'), findsOneWidget);
@@ -546,6 +552,8 @@ void main() {
       );
       await pumpReaderAndSettle(tester);
       await tester.tap(find.byKey(const Key('cached_book_export_shuqi:34078')));
+      await pumpReaderAndSettle(tester);
+      await tester.tap(find.byKey(const ValueKey('txt-export-confirm')));
       await pumpReaderAndSettle(tester);
       expect(fanqieCalls, 0);
       expect(sink.texts, isEmpty);

@@ -45,6 +45,7 @@ import '../services/shelf_group_store.dart';
 import '../services/shelf_projection.dart';
 import '../services/shelf_store.dart';
 import '../services/shelf_view_store.dart';
+import '../services/txt_text_pipeline.dart';
 import '../services/update_check_gate.dart';
 import '../widgets/bookshelf_card.dart';
 import '../widgets/desktop_shell_scope.dart';
