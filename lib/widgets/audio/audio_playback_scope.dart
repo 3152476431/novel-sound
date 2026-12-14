@@ -15,10 +15,14 @@ class AudioPlaybackScope extends StatefulWidget {
   /// Supplies the cold-start idle capsule. Null disables it.
   final RecentListenLoader? recentListen;
 
-  static Future<void> startSystemTts(BuildContext context, SystemTtsBook book) {
+  static Future<void> startSystemTts(
+    BuildContext context,
+    SystemTtsBook book, {
+    LegadoHttpTtsRule? httpRule,
+  }) {
     final owner = context.findAncestorStateOfType<_AudioPlaybackScopeState>();
     if (owner == null) throw StateError('当前阅读入口不支持持续朗读');
-    return owner.startSystemTts(book);
+    return owner.startSystemTts(book, httpRule: httpRule);
   }
 
   /// Applies updated TTS preferences live to an active system-TTS session, if any.
@@ -421,8 +425,11 @@ class _AudioPlaybackScopeState extends State<AudioPlaybackScope> {
     await session?.close();
   }
 
-  Future<void> startSystemTts(SystemTtsBook book) async {
-    requireSystemTtsSupport();
+  Future<void> startSystemTts(
+    SystemTtsBook book, {
+    LegadoHttpTtsRule? httpRule,
+  }) async {
+    if (httpRule == null) requireSystemTtsSupport();
     final next = _queue.then((_) async {
       if (!mounted || book.chapters.isEmpty) return;
       await _closeCurrent();
@@ -431,6 +438,7 @@ class _AudioPlaybackScopeState extends State<AudioPlaybackScope> {
       late final SystemTtsPlayback session;
       session = SystemTtsPlayback(
         book,
+        httpRule: httpRule,
         beforePlay: () async {
           if (mounted && identical(_tts, session)) {
             await NativePlayer.pauseOthers();
@@ -483,8 +491,21 @@ class _AudioPlaybackScopeState extends State<AudioPlaybackScope> {
   Future<bool> resumeWithEngine(ListenEngine engine) async {
     final tts = _tts;
     if (tts != null && !tts.closed) {
-      if (engine == ListenEngine.system) {
+      if ((engine == ListenEngine.system && !tts.isHttpTts) ||
+          (engine == ListenEngine.http && tts.isHttpTts)) {
         await tts.resume();
+        return true;
+      }
+      if (engine == ListenEngine.http) {
+        await LegadoHttpTtsStore.instance.load();
+        final rule = LegadoHttpTtsStore.instance.selectedRule;
+        if (rule == null) return false;
+        await startSystemTts(tts.book, httpRule: rule);
+        return true;
+      }
+      if (engine == ListenEngine.system) {
+        if (!supportsSystemTts) return false;
+        await startSystemTts(tts.book);
         return true;
       }
       final book = tts.book;
@@ -511,7 +532,7 @@ class _AudioPlaybackScopeState extends State<AudioPlaybackScope> {
     }
     final session = _session;
     if (session != null && !session._closed && session._ready) {
-      if (engine == ListenEngine.system) return false;
+      if (engine != ListenEngine.smart) return false;
       // 选择当前引擎只恢复播放，不能把缓冲中或已恢复的会话反向暂停。
       if (!session._wantPlay) await session._togglePlayback();
       return true;
@@ -519,13 +540,16 @@ class _AudioPlaybackScopeState extends State<AudioPlaybackScope> {
     return false;
   }
 
-  /// 这次换引擎是否必须经过阅读页：音频 → 系统朗读要正文，scope 给不出；
-  /// 系统朗读切智能朗读也优先走阅读页，起点（当前页）与跟随都留在书页。
+  /// 这次换引擎是否必须经过阅读页：音频 → 系统/HTTP 朗读要正文，scope 给不出；
+  /// 系统/HTTP 朗读切智能朗读也优先走阅读页，起点（当前页）与跟随都留在书页。
   bool _switchNeedsReader(ListenEngine engine) {
     final tts = _tts;
-    if (tts != null && !tts.closed) return engine == ListenEngine.smart;
+    if (tts != null && !tts.closed) {
+      return engine == ListenEngine.smart ||
+          (engine == ListenEngine.http) != tts.isHttpTts;
+    }
     final session = _session;
-    return session != null && !session._closed && engine == ListenEngine.system;
+    return session != null && !session._closed && engine != ListenEngine.smart;
   }
 
   /// Use the same audio/novel identity mapping as the reader's other controls.
