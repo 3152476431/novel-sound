@@ -19,6 +19,7 @@ import '../models/txt_toc_rule.dart';
 import 'chapter_text_formatter.dart';
 import 'local_pdf_document.dart';
 import 'local_mobi_parser.dart';
+import 'local_azw3_parser.dart';
 import 'reader_epub_document.dart';
 import 'txt_text_pipeline.dart';
 import 'txt_toc_rule_store.dart';
@@ -541,6 +542,8 @@ class ImportedBookStore {
                   ? 'pdf'
                   : fileName.toLowerCase().endsWith('.mobi')
                   ? 'mobi'
+                  : fileName.toLowerCase().endsWith('.azw3')
+                  ? 'azw3'
                   : 'epub',
             );
             if (knownHashes.contains(hash) ||
@@ -622,7 +625,7 @@ class ImportedBookStore {
     final byteLength = sourceByteLength ?? bytes.lengthInBytes;
     if (byteLength < 0) throw const FormatException('文件长度无效');
     if (byteLength > _maxBookFileBytes) {
-      throw const FormatException('请选择小于 32 MB 的 TXT、EPUB、PDF 或 MOBI 文件');
+      throw const FormatException('请选择小于 32 MB 的 TXT、EPUB、PDF、MOBI 或 AZW3 文件');
     }
     final isTxt = fileName.toLowerCase().endsWith('.txt');
     final sourceText = isTxt
@@ -748,6 +751,12 @@ class ImportedBookStore {
         ).writeAsBytes(bytes, flush: true);
       } else if (parsed.format == 'mobi') {
         sourceFile = 'source.mobi';
+        sourceSha256 = sha256.convert(bytes).toString();
+        await File(
+          '${staging.path}${Platform.pathSeparator}$sourceFile',
+        ).writeAsBytes(bytes, flush: true);
+      } else if (parsed.format == 'azw3') {
+        sourceFile = 'source.azw3';
         sourceSha256 = sha256.convert(bytes).toString();
         await File(
           '${staging.path}${Platform.pathSeparator}$sourceFile',
@@ -1245,7 +1254,8 @@ ParsedImportedBook parseImportedBookBytes({
   if (extension == 'epub') return _parseEpub(title, bytes);
   if (extension == 'pdf') return _parsePdf(title, bytes);
   if (extension == 'mobi') return _parseMobi(title, bytes);
-  throw const FormatException('仅支持 TXT、EPUB、PDF 和 MOBI 文件');
+  if (extension == 'azw3') return _parseAzw3(title, bytes);
+  throw const FormatException('仅支持 TXT、EPUB、PDF、MOBI 和 AZW3 文件');
 }
 
 ParsedImportedBook _parsePdf(String fileTitle, Uint8List bytes) {
@@ -1272,6 +1282,29 @@ ParsedImportedBook _parseMobi(String fileTitle, Uint8List bytes) {
     title: parsed.title,
     author: parsed.author,
     format: 'mobi',
+    cover: parsed.coverBytes != null && parsed.coverExtension != null
+        ? ParsedBookCover(
+            bytes: parsed.coverBytes!,
+            extension: parsed.coverExtension!,
+          )
+        : null,
+    chapters: [
+      for (final ch in parsed.chapters)
+        ParsedBookChapter(
+          title: ch.title,
+          text: ch.text,
+          volumeName: ch.volumeName,
+        ),
+    ],
+  );
+}
+
+ParsedImportedBook _parseAzw3(String fileTitle, Uint8List bytes) {
+  final parsed = parseLocalAzw3Bytes(fallbackTitle: fileTitle, bytes: bytes);
+  return ParsedImportedBook(
+    title: parsed.title,
+    author: parsed.author,
+    format: 'azw3',
     cover: parsed.coverBytes != null && parsed.coverExtension != null
         ? ParsedBookCover(
             bytes: parsed.coverBytes!,

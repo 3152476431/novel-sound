@@ -1583,12 +1583,13 @@ class DesktopPlatform with WindowListener {
       acceptedTypeGroups: [
         _openTypeGroup(
           label: '本地书籍',
-          extensions: ['txt', 'epub', 'pdf', 'mobi'],
+          extensions: ['txt', 'epub', 'pdf', 'mobi', 'azw3'],
           iosTypes: [
             'public.plain-text',
             'org.idpf.epub-container',
             'com.adobe.pdf',
             'com.amazon.mobipocket-ebook',
+            'com.amazon.azw3-ebook',
           ],
         ),
       ],
@@ -1602,12 +1603,13 @@ class DesktopPlatform with WindowListener {
       acceptedTypeGroups: [
         _openTypeGroup(
           label: '本地书籍',
-          extensions: ['txt', 'epub', 'pdf', 'mobi'],
+          extensions: ['txt', 'epub', 'pdf', 'mobi', 'azw3'],
           iosTypes: [
             'public.plain-text',
             'org.idpf.epub-container',
             'com.adobe.pdf',
             'com.amazon.mobipocket-ebook',
+            'com.amazon.azw3-ebook',
           ],
         ),
       ],
@@ -1665,7 +1667,8 @@ class DesktopPlatform with WindowListener {
             if (!lower.endsWith('.txt') &&
                 !lower.endsWith('.epub') &&
                 !lower.endsWith('.pdf') &&
-                !lower.endsWith('.mobi')) {
+                !lower.endsWith('.mobi') &&
+                !lower.endsWith('.azw3')) {
               continue;
             }
             if (files.length >= 500) {
