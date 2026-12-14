@@ -815,16 +815,46 @@ extension _ReaderPageEpub on _ReaderPageState {
       _showMessage('本书中没有找到链接目标');
       return;
     }
-    final chapterId = _epubDocument!.sections[section].chapterId;
+    await _goToEpubSection(
+      _epubDocument!.sections[section].chapterId,
+      section,
+      uri.fragment,
+    );
+  }
+
+  Future<void> _openEpubNavigation(ReaderEpubNavigationNode entry) async {
+    final document = _epubDocument;
+    final section = entry.sectionIndex;
+    final chapterId = entry.chapterId;
+    if (document == null ||
+        section == null ||
+        section < 0 ||
+        section >= document.sections.length ||
+        chapterId == null) {
+      return;
+    }
+    await _goToEpubSection(chapterId, section, entry.fragment);
+  }
+
+  Future<void> _goToEpubSection(
+    String chapterId,
+    int section,
+    String? fragment,
+  ) async {
     final index = _chapters.indexWhere((item) => item.itemId == chapterId);
-    if (index < 0) return;
+    if (index < 0 || section < 0 || section >= _epubDocument!.sections.length) {
+      return;
+    }
     if (index != _index) await _jumpToChapter(index);
     await WidgetsBinding.instance.endOfFrame;
     if (!await _awaitEpubReady(chapterId)) return;
     try {
       await _epubController.command('goTo', {
         'section': section,
-        if (uri.fragment.isNotEmpty) 'fragment': uri.fragment else 'offset': 0,
+        if (fragment != null && fragment.isNotEmpty)
+          'fragment': fragment
+        else
+          'offset': 0,
       });
     } on PlatformException catch (error) {
       if (mounted) _showMessage('本书链接定位失败：${error.message}');

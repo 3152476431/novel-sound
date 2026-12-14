@@ -163,6 +163,7 @@ extension _ReaderToc on _ReaderPageState {
     Set<String> cachedIds = const {},
     List<AiChapterCheckStatus> statuses = const [],
     ValueChanged<String>? onChapter,
+    ValueChanged<ReaderEpubNavigationNode>? onEpubNavigation,
     ValueChanged<ReaderBookmark>? onBookmark,
     VoidCallback? onUnderlines,
     VoidCallback? onClose,
@@ -194,6 +195,9 @@ extension _ReaderToc on _ReaderPageState {
     onResplitToc: _isLocalTxtBook
         ? () => unawaited(_openTxtTocResplit())
         : null,
+    epubNavigation: _epubDocument?.navigation ?? const [],
+    onEpubNavigationSelected:
+        onEpubNavigation ?? (entry) => unawaited(_openEpubNavigation(entry)),
   );
 
   Future<void> _openTxtTocResplit() async {
@@ -440,6 +444,7 @@ extension _ReaderToc on _ReaderPageState {
           cachedIds: cachedIds,
           statuses: statuses,
           onChapter: (id) => Navigator.pop(routeContext, id),
+          onEpubNavigation: (entry) => Navigator.pop(routeContext, entry),
           onBookmark: (mark) => Navigator.pop(routeContext, mark),
           onUnderlines: () async {
             final mark = await _selectBookUnderline(routeContext);
@@ -455,6 +460,9 @@ extension _ReaderToc on _ReaderPageState {
     if (!mounted) return;
     _maybeEinkRefresh();
     if (selected is String) await _jumpToChapterId(selected);
+    if (selected is ReaderEpubNavigationNode) {
+      await _openEpubNavigation(selected);
+    }
     if (selected is ReaderBookmark) await _openTocBookmark(selected);
     if (selected is ReaderUnderline || selected is ReaderRangeUnderline) {
       await _openTocUnderline(selected);

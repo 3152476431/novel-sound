@@ -7,6 +7,7 @@ import 'dart:math';
 import 'package:archive/archive.dart';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
+import 'package:html/dom.dart' as html_dom;
 import 'package:html/parser.dart' as html_parser;
 import 'package:image/image.dart' as img;
 import 'package:path_provider/path_provider.dart';
@@ -25,6 +26,8 @@ const _maxBookFileBytes = 32 * 1024 * 1024;
 const _maxExpandedEpubBytes = 64 * 1024 * 1024;
 const _maxEpubEntries = 4000;
 const _maxImportedChapters = 20000;
+const _maxEpubNavigationNodes = 50000;
+const _maxEpubNavigationDepth = 64;
 const _bookIdPattern = r'^local_[0-9]+_[a-f0-9]+$';
 
 // Cover storage mirrors Legado: the artwork is read with a byte cap, sniffed by
@@ -1283,6 +1286,13 @@ ParsedImportedBook _parseEpub(String fileTitle, Uint8List bytes) {
     );
   }
   if (chapters.isEmpty) throw const FormatException('EPUB 中没有可阅读的章节');
+  final navigation = _parseEpubNavigation(
+    elements: elements,
+    manifest: manifest,
+    baseDirectory: baseDirectory,
+    resources: resources,
+    sections: sections,
+  );
   return ParsedImportedBook(
     title: title,
     author: author,
@@ -1293,9 +1303,284 @@ ParsedImportedBook _parseEpub(String fileTitle, Uint8List bytes) {
       sourceHash: readerEpubSourceHash(bytes),
       resources: resources,
       sections: sections,
+      navigation: navigation,
     ),
   );
 }
+
+List<ReaderEpubNavigationNode> _parseEpubNavigation({
+  required List<XmlElement> elements,
+  required Map<
+    String,
+    ({String href, String mediaType, Set<String> properties})
+  >
+  manifest,
+  required String baseDirectory,
+  required Map<String, Uint8List> resources,
+  required List<ParsedReaderEpubSection> sections,
+}) {
+  final sectionByPath = <String, int>{};
+  for (var index = 0; index < sections.length; index++) {
+    sectionByPath.putIfAbsent(sections[index].path, () => index);
+  }
+
+  // EPUB3's nav document is authoritative when present. If it is absent,
+  // malformed or contains no usable spine targets, try the EPUB2 NCX.
+  final navItem = manifest.values
+      .where((item) => item.properties.contains('nav'))
+      .firstOrNull;
+  if (navItem != null) {
+    final navPath = _resolveArchiveHref(baseDirectory, navItem.href);
+    final navBytes = resources[navPath];
+    if (navPath.isNotEmpty && navBytes != null) {
+      try {
+        final parsed = html_parser.parse(_decodeXmlBytes(navBytes));
+        final navs = parsed.querySelectorAll('nav');
+        final toc =
+            navs.where(_isEpubTocNavigation).firstOrNull ??
+            navs.where((nav) => nav.querySelector('ol') != null).firstOrNull;
+        final list = toc?.querySelector('ol');
+        if (list != null) {
+          var visited = 0;
+          final tree = _parseEpubHtmlNavigationList(
+            list,
+            navPath,
+            sectionByPath,
+            sections,
+            depth: 0,
+            visited: () => ++visited,
+          );
+          if (tree.isNotEmpty) return tree;
+        }
+      } catch (_) {
+        // Navigation is optional. A bad document must not break spine import.
+      }
+    }
+  }
+
+  final spineElement = elements
+      .where((element) => element.localName == 'spine')
+      .firstOrNull;
+  final ncxId = spineElement?.getAttribute('toc');
+  final ncxItem =
+      (ncxId == null ? null : manifest[ncxId]) ??
+      manifest.values
+          .where(
+            (item) =>
+                item.mediaType.split(';').first.trim().toLowerCase() ==
+                'application/x-dtbncx+xml',
+          )
+          .firstOrNull;
+  if (ncxItem == null) return const [];
+  final ncxPath = _resolveArchiveHref(baseDirectory, ncxItem.href);
+  final ncxBytes = resources[ncxPath];
+  if (ncxPath.isEmpty || ncxBytes == null) return const [];
+  try {
+    final ncx = XmlDocument.parse(_decodeXmlBytes(ncxBytes));
+    final navMap = _firstElement(ncx, 'navMap');
+    if (navMap == null) return const [];
+    var visited = 0;
+    return _parseEpubNcxNavigationPoints(
+      navMap,
+      ncxPath,
+      sectionByPath,
+      sections,
+      depth: 0,
+      visited: () => ++visited,
+    );
+  } catch (_) {
+    return const [];
+  }
+}
+
+bool _isEpubTocNavigation(html_dom.Element nav) {
+  final typeTokens = nav.attributes.entries
+      .where(
+        (entry) =>
+            entry.key.toString() == 'type' ||
+            entry.key.toString().endsWith(':type'),
+      )
+      .expand((entry) => entry.value.split(RegExp(r'\s+')))
+      .map((token) => token.toLowerCase().split(':').last);
+  return typeTokens.contains('toc') ||
+      nav.attributes['role']
+              ?.toLowerCase()
+              .split(RegExp(r'\s+'))
+              .contains('doc-toc') ==
+          true;
+}
+
+List<ReaderEpubNavigationNode> _parseEpubHtmlNavigationList(
+  html_dom.Element list,
+  String navigationPath,
+  Map<String, int> sectionByPath,
+  List<ParsedReaderEpubSection> sections, {
+  required int depth,
+  required int Function() visited,
+}) {
+  if (depth >= _maxEpubNavigationDepth) return const [];
+  final nodes = <ReaderEpubNavigationNode>[];
+  for (final item in list.children.where(
+    (element) => element.localName == 'li',
+  )) {
+    if (visited() > _maxEpubNavigationNodes) break;
+    html_dom.Element? labelElement;
+    html_dom.Element? linkElement;
+    html_dom.Element? nestedList;
+    for (final child in item.children) {
+      if (child.localName == 'ol' || child.localName == 'ul') {
+        nestedList ??= child;
+        continue;
+      }
+      if (labelElement != null) continue;
+      final anchor = child.localName == 'a' ? child : child.querySelector('a');
+      final span = child.localName == 'span'
+          ? child
+          : child.querySelector('span');
+      labelElement = anchor ?? span;
+      linkElement = anchor;
+    }
+    final label = _normalizeEpubNavigationLabel(labelElement?.text ?? '');
+    final children = nestedList == null
+        ? const <ReaderEpubNavigationNode>[]
+        : _parseEpubHtmlNavigationList(
+            nestedList,
+            navigationPath,
+            sectionByPath,
+            sections,
+            depth: depth + 1,
+            visited: visited,
+          );
+    final href = linkElement?.attributes['href'];
+    final target = _resolveEpubNavigationTarget(navigationPath, href);
+    final sectionIndex = target.path == null
+        ? null
+        : sectionByPath[target.path!];
+    if (label.isEmpty && sectionIndex == null && children.isEmpty) continue;
+    final resolvedLabel = label.isNotEmpty
+        ? label
+        : sectionIndex == null
+        ? ''
+        : sections[sectionIndex].title;
+    if (resolvedLabel.isEmpty || sectionIndex == null && children.isEmpty) {
+      continue;
+    }
+    nodes.add(
+      ReaderEpubNavigationNode(
+        label: resolvedLabel,
+        sectionIndex: sectionIndex,
+        fragment: sectionIndex == null ? null : target.fragment,
+        children: List.unmodifiable(children),
+      ),
+    );
+  }
+  return List.unmodifiable(nodes);
+}
+
+List<ReaderEpubNavigationNode> _parseEpubNcxNavigationPoints(
+  XmlElement parent,
+  String navigationPath,
+  Map<String, int> sectionByPath,
+  List<ParsedReaderEpubSection> sections, {
+  required int depth,
+  required int Function() visited,
+}) {
+  if (depth >= _maxEpubNavigationDepth) return const [];
+  final nodes = <ReaderEpubNavigationNode>[];
+  for (final point in parent.childElements.where(
+    (element) => element.localName == 'navPoint',
+  )) {
+    if (visited() > _maxEpubNavigationNodes) break;
+    final label = _normalizeEpubNavigationLabel(
+      point.childElements
+          .where((element) => element.localName == 'navLabel')
+          .expand((element) => element.descendants.whereType<XmlElement>())
+          .where((element) => element.localName == 'text')
+          .map((element) => element.innerText)
+          .join(' '),
+    );
+    final href = point.childElements
+        .where((element) => element.localName == 'content')
+        .map((element) => element.getAttribute('src'))
+        .firstOrNull;
+    final children = _parseEpubNcxNavigationPoints(
+      point,
+      navigationPath,
+      sectionByPath,
+      sections,
+      depth: depth + 1,
+      visited: visited,
+    );
+    final target = _resolveEpubNavigationTarget(navigationPath, href);
+    final sectionIndex = target.path == null
+        ? null
+        : sectionByPath[target.path!];
+    if (label.isEmpty && sectionIndex == null && children.isEmpty) continue;
+    final resolvedLabel = label.isNotEmpty
+        ? label
+        : sectionIndex == null
+        ? ''
+        : sections[sectionIndex].title;
+    if (resolvedLabel.isEmpty || sectionIndex == null && children.isEmpty) {
+      continue;
+    }
+    nodes.add(
+      ReaderEpubNavigationNode(
+        label: resolvedLabel,
+        sectionIndex: sectionIndex,
+        fragment: sectionIndex == null ? null : target.fragment,
+        children: List.unmodifiable(children),
+      ),
+    );
+  }
+  return List.unmodifiable(nodes);
+}
+
+({String? path, String? fragment}) _resolveEpubNavigationTarget(
+  String navigationPath,
+  String? rawHref,
+) {
+  if (rawHref == null || rawHref.trim().isEmpty) {
+    return (path: null, fragment: null);
+  }
+  final href = rawHref.trim();
+  Uri? uri;
+  try {
+    uri = Uri.parse(href);
+  } catch (_) {
+    return (path: null, fragment: null);
+  }
+  if (uri.hasScheme || uri.hasAuthority) {
+    return (path: null, fragment: null);
+  }
+  final fragmentAt = href.indexOf('#');
+  final beforeFragment = fragmentAt < 0 ? href : href.substring(0, fragmentAt);
+  final fragmentRaw = fragmentAt < 0 ? null : href.substring(fragmentAt + 1);
+  final queryAt = beforeFragment.indexOf('?');
+  final rawPath = queryAt < 0
+      ? beforeFragment
+      : beforeFragment.substring(0, queryAt);
+  final navigationDirectory = navigationPath.contains('/')
+      ? navigationPath.substring(0, navigationPath.lastIndexOf('/'))
+      : '';
+  final path = rawPath.isEmpty
+      ? navigationPath
+      : resolveReaderEpubArchiveHref(navigationDirectory, rawPath);
+  if (path.isEmpty) return (path: null, fragment: null);
+  String? fragment;
+  if (fragmentRaw != null && fragmentRaw.isNotEmpty) {
+    try {
+      fragment = Uri.decodeComponent(fragmentRaw);
+    } catch (_) {
+      return (path: null, fragment: null);
+    }
+    if (fragment.contains('\u0000')) return (path: null, fragment: null);
+  }
+  return (path: path, fragment: fragment);
+}
+
+String _normalizeEpubNavigationLabel(String source) =>
+    source.replaceAll(RegExp(r'[\s\u00A0]+'), ' ').trim();
 
 // ---------------------------------------------------------------------------
 // EPUB cover extraction.
