@@ -860,8 +860,11 @@ class ChapterCacheStore
     String url,
   ) => _offlineImages.read(bookId, chapterId, url);
 
-  Future<Map<String, int>> offlineIllustrationBytes(Iterable<String> bookIds) =>
-      _enqueue(() => _offlineImages.byteCountsByBook(bookIds));
+  Future<Map<String, int>> offlineIllustrationBytes(Iterable<String> bookIds) {
+    final ids = bookIds.toList(growable: false);
+    if (ids.isEmpty) return Future<Map<String, int>>.value(const {});
+    return _enqueue(() => _offlineImages.byteCountsByBook(ids));
+  }
 
   Future<bool> hasOfflineIllustrations(
     String bookId,

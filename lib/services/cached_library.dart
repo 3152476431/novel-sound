@@ -150,6 +150,7 @@ class CachedLibrary {
   Future<List<CachedContent>> _novels() async {
     final entries = <CachedContent>[];
     final summaries = await novels.verifiedBooks();
+    if (summaries.isEmpty) return entries;
     Map<String, int> imageBytes = const {};
     try {
       imageBytes = await novels.offlineIllustrationBytes(
