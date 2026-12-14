@@ -34,6 +34,7 @@ import '../widgets/settings/settings_home_list.dart';
 import '../widgets/settings/settings_presentation.dart';
 import '../widgets/wenku/wenku_ui.dart';
 import 'about_page.dart';
+import 'app_lock_settings_page.dart';
 import 'core_library_page.dart';
 import 'legado_source_manager_page.dart';
 import 'plugin_manager_page.dart';
@@ -232,6 +233,15 @@ class _SettingsPageState extends State<SettingsPage> {
         items: [
           _startupDefaultPageItem(),
           _autoOpenLastReadItem(),
+          SettingsItem(
+            icon: CupertinoIcons.lock,
+            title: '应用锁',
+            subtitle: '返回应用前验证数字密码',
+            onTap: (context, _) => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const AppLockSettingsPage()),
+            ),
+          ),
           _dramaFeatureItem(),
           if (HapticPreferences.supported) _hapticsItem(),
           if (isMediaDesktop)
