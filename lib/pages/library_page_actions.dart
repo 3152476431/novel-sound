@@ -485,14 +485,14 @@ mixin _LibraryPageActions on _LibraryPageStateBase {
                   '导入本地书籍',
                   style: TextStyle(fontWeight: FontWeight.w600),
                 ),
-                subtitle: Text('支持 TXT / EPUB 批量多选与文件夹扫描导入'),
+                subtitle: Text('支持 TXT / EPUB / PDF 批量多选与文件夹扫描导入'),
               ),
               const Divider(height: 1),
               ListTile(
                 key: const ValueKey('local-import-files'),
                 leading: const Icon(LucideIcons.files),
                 title: const Text('选择文件导入（支持多选）'),
-                subtitle: const Text('选择 1 本或多本 TXT / EPUB 文件'),
+                subtitle: const Text('选择 1 本或多本 TXT / EPUB / PDF 文件'),
                 onTap: () => Navigator.pop(sheetContext, 'files'),
               ),
               if (supportsLocalFolderImport)
@@ -500,7 +500,7 @@ mixin _LibraryPageActions on _LibraryPageStateBase {
                   key: const ValueKey('local-import-folder'),
                   leading: const Icon(LucideIcons.folder_search),
                   title: const Text('扫描文件夹导入'),
-                  subtitle: const Text('递归扫描文件夹内 TXT / EPUB 并自动去重'),
+                  subtitle: const Text('递归扫描文件夹内 TXT / EPUB / PDF 并自动去重'),
                   onTap: () => Navigator.pop(sheetContext, 'folder'),
                 ),
               ListTile(

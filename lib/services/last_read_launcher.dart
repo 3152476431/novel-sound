@@ -4,6 +4,7 @@ import '../models/media_item.dart';
 import '../models/shuqi_book.dart';
 import '../pages/cached_book_reader.dart';
 import '../pages/detail_page.dart';
+import '../pages/pdf_reader_page.dart';
 import '../pages/reader_page.dart';
 import '../pages/shuqi_detail_page.dart';
 import 'book_open_preferences.dart';
@@ -56,6 +57,29 @@ Future<bool> openLocalBook(
         book.chapters,
       );
     }
+  }
+  if (book.format == 'pdf') {
+    final pdfFile = await store.pdfSourceFile(book.id);
+    if (!context.mounted || pdfFile == null) return false;
+    final savedPage = num.tryParse(
+      saved?['episode']?.toString() ?? '',
+    )?.toInt();
+    final pageCount = book.chapters.isEmpty ? 1 : book.chapters.length;
+    final startPage = (savedPage ?? 0).clamp(0, pageCount - 1);
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => PdfReaderPage(
+          bookId: book.id,
+          title: item.title.trim().isNotEmpty ? item.title : book.title,
+          filePath: pdfFile.path,
+          initialPageCount: pageCount,
+          startPage: startPage,
+          readerStore: resolvedStore,
+        ),
+      ),
+    );
+    return true;
   }
   await Navigator.push<void>(
     context,
