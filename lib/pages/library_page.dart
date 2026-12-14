@@ -31,6 +31,7 @@ import '../services/desktop_platform.dart';
 import '../services/imported_book_store.dart';
 import '../services/last_read_launcher.dart';
 import '../services/legado_reader_bridge.dart';
+import '../services/legado_source_store.dart';
 import '../services/platform_capabilities.dart';
 import '../services/haptic_preferences.dart';
 import '../services/library_store.dart';

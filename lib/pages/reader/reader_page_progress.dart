@@ -450,12 +450,15 @@ extension _ReaderPageProgress on _ReaderPageState {
       index: index,
     );
     final shuqiId = shuqiBookIdFromReaderId(widget.bookId);
+    final item = widget.shelfItem;
+    final source = item?.source ?? (shuqiId != null ? shuqiSourceId : 'fanqie');
+    final contentId = shuqiId ?? item?.id ?? widget.bookId;
     final entry = {
       'id': widget.bookId,
       'kind': 'book',
       'title': widget.title,
       'bookId': widget.bookId,
-      if (shuqiId != null) ...{'contentId': shuqiId, 'source': shuqiSourceId},
+      if (source != 'fanqie') ...{'contentId': contentId, 'source': source},
       'chapterId': chapterId,
       'episode': index,
       // 总章数：书架靠「第 N/M 章」区分「读到末尾」与「全书读完」

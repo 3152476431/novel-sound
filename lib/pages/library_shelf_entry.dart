@@ -224,10 +224,33 @@ class _ShelfEntry implements ShelfProjectable {
       : latestChapterCount;
 
   String? get metaText {
+    if (item.kind == 'book' &&
+        item.source != ShelfIdentity.fanqie &&
+        item.source != shuqiSourceId) {
+      final author = item.author.trim();
+      final source = _sourceLabel;
+      return author.isEmpty ? source : '$author · $source';
+    }
     if (item.author.trim().isNotEmpty) return item.author.trim();
     final relative = _relativeTime(readTime);
     if (relative != null) return relative;
     return bookshelfKindLabel(item.kind);
+  }
+
+  String get _sourceLabel {
+    if (item.source.startsWith('legado_')) {
+      return LegadoSourceStore.instance
+              .findByKey(item.source)
+              ?.bookSourceName ??
+          'Legado';
+    }
+    final plugin = PluginManager.instance.findById(item.source);
+    if (plugin != null) {
+      return plugin.isOfficial ? '${plugin.name} · 官方' : plugin.name;
+    }
+    // Keep a removed or unavailable plugin identifiable instead of collapsing
+    // its shelf badge to the same generic label as every other source.
+    return item.source;
   }
 
   String? get infoText =>
@@ -245,7 +268,11 @@ class _ShelfEntry implements ShelfProjectable {
     fraction: progress,
     chapterLabel: readingText,
     totalChapters: _totalChapterCount,
-    sourceLabel: archiveSourceLabel(item, local: isLocal),
+    sourceLabel: archiveSourceLabel(
+      item,
+      local: isLocal,
+      sourceLabel: _sourceLabel,
+    ),
     local: isLocal,
     cached: cached,
     updated: _hasUpdate,

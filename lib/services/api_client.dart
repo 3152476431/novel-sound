@@ -358,9 +358,21 @@ class ApiClient {
   ///
   /// 书旗搜索是单次返回，服务端不支持分页（`page` 参数在源协议里是模块名常量，
   /// 不是页码），所以这里不接收 page。
-  Future<Map<String, dynamic>> shuqiSearch(String key) async {
-    final r = await _get(_url('/api/v1/shuqi/search', {'key': key}));
-    return _decodeAsync(r);
+  Future<Map<String, dynamic>> shuqiSearch(
+    String key, {
+    BackendRequest? request,
+  }) {
+    Future<Map<String, dynamic>> sendSearch() async {
+      final r = await _get(_url('/api/v1/shuqi/search', {'key': key}));
+      return _decodeAsync(r);
+    }
+
+    // Bind only the Shuqi search call. Keeping the zone inside this method
+    // prevents an aggregate cancellation handle from capturing unrelated API
+    // work performed by the caller.
+    return request == null
+        ? sendSearch()
+        : withCancellation(request, sendSearch);
   }
 
   /// 书旗数据源：书籍详情（含总章数）。
