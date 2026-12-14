@@ -579,7 +579,12 @@ class _HomePageState extends ConsumerState<HomePage> {
                         final effectivePlugin =
                             PluginManager.instance.effectiveActivePlugin;
                         if (effectivePlugin != null) {
-                          return PluginSourceHomeBody(plugin: effectivePlugin);
+                          return PluginSourceHomeBody(
+                            plugin: effectivePlugin,
+                            hasHomeToolbar:
+                                !(isWindowsDesktop &&
+                                    DesktopShellScope.hasFrameOf(context)),
+                          );
                         }
                         if (PluginManager.instance.sourceSeparationEnabled) {
                           return const PluginSourceUnavailableView(

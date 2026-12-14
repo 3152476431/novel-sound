@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -36,6 +38,166 @@ void main() {
     trustLevel: 'official',
     enabled: true,
     publisher: 'official:org.fqapp',
+  );
+
+  final example = PluginDiscoverItem.fromJson({
+    'bookId': 'first',
+    'title': '清晨的书店',
+  });
+
+  testWidgets(
+    'compact home keeps the first title and ranking above the dock after retry',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(320, 640));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      var attempts = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Padding(
+              padding: const EdgeInsets.only(top: 130),
+              child: PluginSourceHomeBody(
+                plugin: officialPlugin,
+                hasHomeToolbar: true,
+                loader: (plugin, channel) async {
+                  if (++attempts == 1) throw StateError('UPSTREAM_ERROR');
+                  return [example];
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('UPSTREAM_ERROR'), findsNothing);
+      expect(find.text('切换书源').hitTestable(), findsOneWidget);
+      await tester.tap(find.text('重试'));
+      await tester.pumpAndSettle();
+      expect(find.text('榜单').hitTestable(), findsOneWidget);
+      expect(find.text('搜索'), findsNothing);
+      expect(find.text('分类'), findsNothing);
+      expect(
+        tester.getBottomLeft(find.text(example.title)).dy,
+        lessThan(640 - 72),
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'source search focuses on entry and retries only the submitted query',
+    (tester) async {
+      final queries = <String>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PluginNovelSearchPage(
+            plugin: officialPlugin,
+            searchLoader: (plugin, query) async {
+              queries.add(query);
+              if (query == '1984') throw StateError('UPSTREAM_ERROR');
+              return const [];
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final field = find.byType(TextField);
+      expect(
+        tester
+            .widget<EditableText>(find.byType(EditableText))
+            .focusNode
+            .hasFocus,
+        isTrue,
+      );
+      expect(
+        tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+        isNull,
+      );
+      await tester.enterText(field, ' 1984 ');
+      await tester.pump();
+      expect(
+        tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+        isNotNull,
+      );
+      await tester.tap(find.text('搜索'));
+      await tester.pumpAndSettle();
+      expect(queries, ['1984']);
+      expect(find.textContaining('UPSTREAM_ERROR'), findsNothing);
+      await tester.tap(find.text('重试'));
+      await tester.pumpAndSettle();
+      expect(queries, ['1984', '1984']);
+      await tester.enterText(field, '新书名');
+      await tester.pumpAndSettle();
+      expect(find.text('重试'), findsNothing);
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await tester.pumpAndSettle();
+      expect(queries, ['1984', '1984', '新书名']);
+      expect(find.textContaining('未找到「新书名」'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'editing and resubmitting the same keyword ignores a late failure',
+    (tester) async {
+      final pending = Completer<List<PluginDiscoverItem>>();
+      var attempts = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PluginNovelSearchPage(
+            plugin: officialPlugin,
+            initialQuery: '书店',
+            searchLoader: (plugin, query) async {
+              if (++attempts == 1) return pending.future;
+              return [example];
+            },
+          ),
+        ),
+      );
+      await tester.pump();
+      final field = find.byType(TextField);
+      await tester.enterText(field, '书');
+      await tester.enterText(field, '书店');
+      await tester.pump();
+      await tester.tap(find.text('搜索'));
+      await tester.pumpAndSettle();
+      pending.completeError(StateError('late failure'));
+      await tester.pumpAndSettle();
+      expect(attempts, 2);
+      expect(find.text(example.title), findsOneWidget);
+      expect(find.text('重试'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'detail opened with a preview distinguishes a failed directory from an empty one',
+    (tester) async {
+      var attempts = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PluginNovelDetailPage(
+            plugin: officialPlugin,
+            bookId: example.bookId,
+            initialTitle: example.title,
+            initialItem: example,
+            detailLoader: (plugin, id) async => PluginBookDetail.fromJson({
+              'bookId': id,
+              'title': example.title,
+            }),
+            chaptersLoader: (plugin, id) async {
+              if (++attempts == 1) throw StateError('UPSTREAM_ERROR');
+              return const [];
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('暂无章节目录'), findsNothing);
+      expect(find.textContaining('UPSTREAM_ERROR'), findsNothing);
+      expect(find.text('加入书架'), findsOneWidget);
+      await tester.tap(find.text('重试'));
+      await tester.pumpAndSettle();
+      expect(find.text('暂无章节目录'), findsOneWidget);
+    },
   );
 
   test(

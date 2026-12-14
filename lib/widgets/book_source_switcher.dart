@@ -58,7 +58,8 @@ class BookSourceSwitcherChip extends StatelessWidget {
           child: InkWell(
             borderRadius: BorderRadius.circular(16),
             onTap: () => showBookSourceSwitcherSheet(context),
-            child: Padding(
+            child: Container(
+              constraints: const BoxConstraints(maxWidth: 230, minHeight: 36),
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
@@ -77,8 +78,7 @@ class BookSourceSwitcherChip extends StatelessWidget {
                     color: fgColor,
                   ),
                   const SizedBox(width: 4),
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 132),
+                  Flexible(
                     child: Text(
                       label,
                       maxLines: 1,
@@ -89,7 +89,15 @@ class BookSourceSwitcherChip extends StatelessWidget {
                       ),
                     ),
                   ),
-                  const SizedBox(width: 2),
+                  if (isPlugin || isLegado) ...[
+                    const SizedBox(width: 8),
+                    Text(
+                      '切换',
+                      style: Theme.of(
+                        context,
+                      ).textTheme.labelMedium?.copyWith(color: fgColor),
+                    ),
+                  ],
                   Icon(Icons.keyboard_arrow_down, size: 15, color: fgColor),
                 ],
               ),
@@ -138,6 +146,16 @@ Future<void> showBookSourceSwitcherSheet(BuildContext context) async {
               .toList(growable: false);
           final enabledLegado = LegadoSourceStore.instance.enabledSources;
           final cs = Theme.of(ctx).colorScheme;
+          final heading = Theme.of(ctx).textTheme.labelLarge?.copyWith(
+            color: cs.onSurfaceVariant,
+            fontWeight: FontWeight.w600,
+          );
+          final current = Text(
+            '当前',
+            style: Theme.of(
+              ctx,
+            ).textTheme.labelLarge?.copyWith(color: cs.primary),
+          );
 
           return SafeArea(
             child: Padding(
@@ -151,48 +169,41 @@ Future<void> showBookSourceSwitcherSheet(BuildContext context) async {
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
+                      Text(
+                        '切换书源',
+                        style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
                       Wrap(
-                        alignment: WrapAlignment.spaceBetween,
-                        crossAxisAlignment: WrapCrossAlignment.center,
                         spacing: 4,
-                        runSpacing: 4,
                         children: [
-                          Text(
-                            '切换书源',
-                            style: Theme.of(ctx).textTheme.titleMedium
-                                ?.copyWith(fontWeight: FontWeight.bold),
+                          TextButton.icon(
+                            onPressed: () {
+                              Navigator.pop(sheetCtx);
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute<void>(
+                                  builder: (_) =>
+                                      const LegadoSourceManagerPage(),
+                                ),
+                              );
+                            },
+                            icon: const Icon(Icons.code, size: 17),
+                            label: const Text('社区书源管理'),
                           ),
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              TextButton.icon(
-                                onPressed: () {
-                                  Navigator.pop(sheetCtx);
-                                  Navigator.push(
-                                    context,
-                                    MaterialPageRoute<void>(
-                                      builder: (_) =>
-                                          const LegadoSourceManagerPage(),
-                                    ),
-                                  );
-                                },
-                                icon: const Icon(Icons.code, size: 17),
-                                label: const Text('Legado 书源'),
-                              ),
-                              TextButton.icon(
-                                onPressed: () {
-                                  Navigator.pop(sheetCtx);
-                                  Navigator.push(
-                                    context,
-                                    MaterialPageRoute<void>(
-                                      builder: (_) => const PluginManagerPage(),
-                                    ),
-                                  );
-                                },
-                                icon: const Icon(Icons.tune, size: 17),
-                                label: const Text('插件管理'),
-                              ),
-                            ],
+                          TextButton.icon(
+                            onPressed: () {
+                              Navigator.pop(sheetCtx);
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute<void>(
+                                  builder: (_) => const PluginManagerPage(),
+                                ),
+                              );
+                            },
+                            icon: const Icon(Icons.tune, size: 17),
+                            label: const Text('插件管理'),
                           ),
                         ],
                       ),
@@ -210,7 +221,7 @@ Future<void> showBookSourceSwitcherSheet(BuildContext context) async {
                           title: const Text('内置默认（番茄）'),
                           subtitle: const Text('首页 / 搜索 / 分类 / 榜单 / 详情 / 评论'),
                           trailing: activePlugin == null && activeLegado == null
-                              ? Icon(Icons.check_circle, color: cs.primary)
+                              ? current
                               : null,
                           onTap: () async {
                             await PluginManager.instance.setActiveSource(null);
@@ -255,12 +266,9 @@ Future<void> showBookSourceSwitcherSheet(BuildContext context) async {
                             ),
                           ),
                         ),
-                      const Padding(
-                        padding: EdgeInsets.fromLTRB(4, 12, 4, 4),
-                        child: Text(
-                          'WASM 书源插件（并列切换）',
-                          style: TextStyle(fontSize: 12, color: Colors.grey),
-                        ),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(4, 12, 4, 4),
+                        child: Text('插件书源（WASM）', style: heading),
                       ),
                       if (enabledPlugins.isNotEmpty)
                         for (final plugin in enabledPlugins)
@@ -278,16 +286,15 @@ Future<void> showBookSourceSwitcherSheet(BuildContext context) async {
                                   ? Icons.verified_outlined
                                   : Icons.extension_outlined,
                             ),
-                            title: Text(
-                              '${plugin.name} (${plugin.id == PluginManager.defaultOfficialPluginId ? '默认官方' : (plugin.isOfficial ? '官方签名' : '第三方')})',
-                            ),
+                            title: Text(plugin.name),
                             subtitle: Text(
-                              'v${plugin.version} · ${plugin.capabilityLabels.isEmpty ? '未声明能力' : plugin.capabilityLabels.join(' / ')}',
+                              '${plugin.id == PluginManager.defaultOfficialPluginId ? '默认官方' : (plugin.isOfficial ? '官方签名' : '第三方')} · v${plugin.version}\n'
+                              '${plugin.capabilityLabels.isEmpty ? '未声明能力' : plugin.capabilityLabels.join('、')}',
                             ),
                             trailing:
                                 activeLegado == null &&
                                     activePlugin?.id == plugin.id
-                                ? Icon(Icons.check_circle, color: cs.primary)
+                                ? current
                                 : null,
                             onTap: () async {
                               await LegadoSourceStore.instance.setActiveSource(
@@ -310,18 +317,15 @@ Future<void> showBookSourceSwitcherSheet(BuildContext context) async {
                             textAlign: TextAlign.center,
                           ),
                         ),
-                      const Padding(
-                        padding: EdgeInsets.fromLTRB(4, 12, 4, 4),
-                        child: Text(
-                          'Legado JSON 书源（社区规则）',
-                          style: TextStyle(fontSize: 12, color: Colors.grey),
-                        ),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(4, 12, 4, 4),
+                        child: Text('社区书源（Legado JSON）', style: heading),
                       ),
                       if (enabledLegado.isEmpty)
                         ListTile(
                           dense: true,
                           leading: const Icon(Icons.add_circle_outline),
-                          title: const Text('导入社区 Legado JSON 书源'),
+                          title: const Text('导入社区书源'),
                           subtitle: const Text('支持文件 / 剪贴板 / URL / 二维码图片'),
                           onTap: () {
                             Navigator.pop(sheetCtx);
@@ -358,7 +362,7 @@ Future<void> showBookSourceSwitcherSheet(BuildContext context) async {
                             ),
                             trailing:
                                 activeLegado?.bookSourceUrl == src.bookSourceUrl
-                                ? Icon(Icons.check_circle, color: cs.secondary)
+                                ? current
                                 : null,
                             onTap: () async {
                               await PluginManager.instance.setActiveSource(
