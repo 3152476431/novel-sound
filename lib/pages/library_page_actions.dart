@@ -4,6 +4,8 @@ part of 'library_page.dart';
 /// 移出书架 / 删除历史。原来都写在 `library_page.dart` 的状态类里，把那个
 /// 文件推过了行数预算，按职责挪到这里。
 mixin _LibraryPageActions on _LibraryPageStateBase {
+  bool _exportingImportedEpub = false;
+
   ShelfTabScope get _scope => _scopeForTab(_tab);
 
   ShelfTabScope _scopeForTab(int tab) => switch (tab) {
@@ -180,8 +182,48 @@ mixin _LibraryPageActions on _LibraryPageStateBase {
         await _editBookInfo(entry);
       case ShelfQuickAction.moveCategory:
         await _moveSingleToCategory(entry);
+      case ShelfQuickAction.exportEpub:
+        await _exportImportedBookEpub(entry.item.id);
       case ShelfQuickAction.remove:
         await _removeSingleFromShelf(entry);
+    }
+  }
+
+  Future<void> _exportImportedBookEpub(String bookId) async {
+    if (_exportingImportedEpub || !ImportedBookStore.isLocalBookId(bookId)) {
+      return;
+    }
+    _exportingImportedEpub = true;
+    _showSnack('正在从本地章节生成 EPUB…');
+    final exporter = BookEpubExport(sink: const PlatformEpubSink());
+    try {
+      final source = await loadImportedBookEpubSource(
+        ImportedBookStore.instance,
+        bookId,
+      );
+      if (source == null) {
+        _showSnack('导出失败：找不到可用的本地 TXT / EPUB 章节');
+        return;
+      }
+      await exporter.start(
+        bookId: source.book.id,
+        title: source.book.title,
+        author: source.book.author,
+        directoryLoader: (_) async => source.chapters,
+        chapterLoader: (chapter) async =>
+            source.chapterBodies[chapter.itemId] ??
+            (throw StateError('本地章节正文不可用')),
+        sourceResources: source.resources,
+        coverBytes: source.coverBytes,
+        coverExtension: source.coverExtension,
+      );
+      final message = exporter.value.message;
+      if (message != null) _showSnack(message);
+    } catch (_) {
+      _showSnack('导出失败：本地书籍读取失败，未写入文件');
+    } finally {
+      exporter.dispose();
+      _exportingImportedEpub = false;
     }
   }
 
