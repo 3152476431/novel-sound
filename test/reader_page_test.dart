@@ -638,6 +638,115 @@ void main() {
     expect(cache.catalogs, isEmpty);
   });
 
+  testWidgets('zero neighboring chapter prefetch disables background loads', (
+    tester,
+  ) async {
+    setSingleChapterPrefs({
+      'reader_page_mode': 'scroll',
+      'reader_neighbor_chapter_prefetch_count': 0,
+    });
+    final requests = <String>[];
+    await pumpReaderWidget(
+      tester,
+      _readerApp(
+        chapterLoader: (chapter) async {
+          requests.add(chapter.itemId);
+          return _shortChapterLoader(chapter);
+        },
+      ),
+    );
+    await pumpReaderAndSettle(tester);
+
+    expect(requests, ['chapter-1']);
+  });
+
+  testWidgets(
+    'configured neighboring chapter count loads chapters on both sides',
+    (tester) async {
+      setSingleChapterPrefs({
+        'reader_page_mode': 'scroll',
+        'reader_neighbor_chapter_prefetch_count': 1,
+      });
+      final requests = <String>[];
+      await pumpReaderWidget(
+        tester,
+        _readerApp(
+          startIndex: 1,
+          chapterLoader: (chapter) async {
+            requests.add(chapter.itemId);
+            return _shortChapterLoader(chapter);
+          },
+        ),
+      );
+      await pumpReaderAndSettle(tester);
+
+      expect(requests.toSet(), {'chapter-1', 'chapter-2', 'chapter-3'});
+    },
+  );
+
+  testWidgets('neighbor prefetch stays within the chapter-list boundaries', (
+    tester,
+  ) async {
+    setSingleChapterPrefs({
+      'reader_page_mode': 'scroll',
+      'reader_neighbor_chapter_prefetch_count': 3,
+    });
+    final requests = <String>[];
+    await pumpReaderWidget(
+      tester,
+      _readerApp(
+        chapterLoader: (chapter) async {
+          requests.add(chapter.itemId);
+          return _shortChapterLoader(chapter);
+        },
+      ),
+    );
+    await pumpReaderAndSettle(tester);
+
+    expect(requests.toSet(), {'chapter-1', 'chapter-2', 'chapter-3'});
+    expect(requests, hasLength(3));
+  });
+
+  testWidgets(
+    'leaving reader stops later prefetch scheduling and stale writes',
+    (tester) async {
+      setSingleChapterPrefs({
+        'reader_page_mode': 'scroll',
+        'reader_neighbor_chapter_prefetch_count': 2,
+      });
+      final cache = MemoryChapterCache();
+      final pending = Completer<String>();
+      final prefetchStarted = Completer<void>();
+      final requests = <String>[];
+      await pumpReaderWidget(
+        tester,
+        _readerApp(
+          chapterCache: cache,
+          chapterLoader: (chapter) async {
+            requests.add(chapter.itemId);
+            if (chapter.itemId == 'chapter-1') {
+              return _shortChapterLoader(chapter);
+            }
+            if (!prefetchStarted.isCompleted) prefetchStarted.complete();
+            return pending.future;
+          },
+        ),
+      );
+      await pumpReaderAndSettle(tester);
+      expect(prefetchStarted.isCompleted, isTrue);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      cache.content.clear();
+      cache.catalogs.clear();
+      pending.complete('Late prefetch result');
+      await pumpReaderAndSettle(tester);
+
+      expect(requests, ['chapter-1', 'chapter-2']);
+      expect(cache.content, isEmpty);
+      expect(cache.catalogs, isEmpty);
+    },
+  );
+
   testWidgets(
     'cached chapters open offline and directory marks saved chapters',
     (tester) async {
@@ -1489,6 +1598,7 @@ Future<void> _pumpReaderWithBackground(
 Widget _readerApp({
   ThemeData? theme,
   ChapterTextLoader? chapterLoader,
+  int startIndex = 0,
   ReaderStore? readerStore,
   ChapterCache? chapterCache,
   bool localOnly = false,
@@ -1505,7 +1615,7 @@ Widget _readerApp({
       bookId: 'reader-test',
       title: '测试书籍',
       chapters: _chapters,
-      startIndex: 0,
+      startIndex: startIndex,
       localOnly: localOnly,
       chapterLoader: chapterLoader ?? _shortChapterLoader,
       readerStore: readerStore ?? _FakeReaderStore(),

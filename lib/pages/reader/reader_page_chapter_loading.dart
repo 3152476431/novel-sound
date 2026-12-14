@@ -1050,19 +1050,30 @@ extension _ReaderPageChapterLoading on _ReaderPageState {
   }
 
   Future<void> _prefetchAround(int index) async {
-    final nearby = <Chapter>[
-      if (index > 0) _chapters[index - 1],
-      if (index + 1 < _chapters.length) _chapters[index + 1],
-    ];
-    await Future.wait(
-      nearby.map((chapter) async {
-        try {
-          await _chapterText(chapter);
-        } catch (_) {
-          // Prefetch is opportunistic; the foreground load still reports a
-          // useful error and offers retry if this chapter is opened later.
-        }
-      }),
-    );
+    final count = _preferences.neighborChapterPrefetchCount;
+    if (!mounted ||
+        !_routeCurrent ||
+        count <= 0 ||
+        index < 0 ||
+        index >= _chapters.length) {
+      return;
+    }
+    final generation = ++_chapterPrefetchGeneration;
+    final first = (index - count).clamp(0, _chapters.length - 1);
+    final last = (index + count).clamp(0, _chapters.length - 1);
+    for (var neighbor = first; neighbor <= last; neighbor++) {
+      if (!mounted ||
+          !_routeCurrent ||
+          generation != _chapterPrefetchGeneration) {
+        break;
+      }
+      if (neighbor == index) continue;
+      try {
+        await _chapterText(_chapters[neighbor]);
+      } catch (_) {
+        // Prefetch is opportunistic; the foreground load still reports a
+        // useful error and offers retry if this chapter is opened later.
+      }
+    }
   }
 }

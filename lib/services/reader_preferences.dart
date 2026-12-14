@@ -204,6 +204,8 @@ class ReaderPreferences {
   static const _showVideoButtonKey = 'reader_show_video_button';
   static const _videoChapterSyncKey = 'reader_video_chapter_sync';
   static const _desktopSidebarOpenKey = 'reader_desktop_sidebar_open';
+  static const _neighborChapterPrefetchCountKey =
+      'reader_neighbor_chapter_prefetch_count';
 
   final ReaderConfigValues style;
   final double fontSize;
@@ -303,6 +305,10 @@ class ReaderPreferences {
   /// 普通分页始终直接跨章，不受这个滚动手势开关影响。
   final bool continuousReading;
 
+  /// Automatically prefetches this many chapters on either side of the
+  /// current chapter. Zero disables neighboring chapter prefetching.
+  final int neighborChapterPrefetchCount;
+
   /// 滚动模式默认预加载相邻章节并以分割线拼接；也可选择直接切章。
   final ReaderScrollChapterMode scrollChapterMode;
 
@@ -397,6 +403,7 @@ class ReaderPreferences {
     this.dialogueHighlight = false,
     this.dialogueHighlightStyle = ReaderDialogueHighlightStyle.automatic,
     this.continuousReading = true,
+    this.neighborChapterPrefetchCount = 1,
     this.scrollChapterMode = ReaderScrollChapterMode.joined,
     this.einkRefreshInterval = 10,
     this.instantSwipeTurn = false,
@@ -465,6 +472,7 @@ class ReaderPreferences {
     bool? dialogueHighlight,
     ReaderDialogueHighlightStyle? dialogueHighlightStyle,
     bool? continuousReading,
+    int? neighborChapterPrefetchCount,
     ReaderScrollChapterMode? scrollChapterMode,
     int? einkRefreshInterval,
     bool? instantSwipeTurn,
@@ -559,6 +567,8 @@ class ReaderPreferences {
       dialogueHighlightStyle:
           dialogueHighlightStyle ?? this.dialogueHighlightStyle,
       continuousReading: continuousReading ?? this.continuousReading,
+      neighborChapterPrefetchCount:
+          neighborChapterPrefetchCount ?? this.neighborChapterPrefetchCount,
       scrollChapterMode: scrollChapterMode ?? this.scrollChapterMode,
       einkRefreshInterval: einkRefreshInterval ?? this.einkRefreshInterval,
       instantSwipeTurn: instantSwipeTurn ?? this.instantSwipeTurn,
@@ -642,6 +652,7 @@ class ReaderPreferences {
       dialogueHighlight: dialogueHighlight,
       dialogueHighlightStyle: dialogueHighlightStyle,
       continuousReading: continuousReading,
+      neighborChapterPrefetchCount: neighborChapterPrefetchCount.clamp(0, 3),
       scrollChapterMode: scrollChapterMode,
       einkRefreshInterval: einkRefreshInterval.clamp(0, 100),
       instantSwipeTurn: instantSwipeTurn,
@@ -699,6 +710,7 @@ class ReaderPreferences {
     'dialogueHighlight': dialogueHighlight,
     'dialogueHighlightStyle': dialogueHighlightStyle.name,
     'continuousReading': continuousReading,
+    'neighborChapterPrefetchCount': neighborChapterPrefetchCount,
     'scrollChapterMode': scrollChapterMode.name,
     'einkRefreshInterval': einkRefreshInterval,
     'instantSwipeTurn': instantSwipeTurn,
@@ -853,6 +865,10 @@ class ReaderPreferences {
       continuousReading: map['continuousReading'] is bool
           ? map['continuousReading'] as bool
           : defaults.continuousReading,
+      neighborChapterPrefetchCount: number(
+        'neighborChapterPrefetchCount',
+        defaults.neighborChapterPrefetchCount.toDouble(),
+      ).round(),
       scrollChapterMode: _readerEnum(
         ReaderScrollChapterMode.values,
         map['scrollChapterMode'],
@@ -1006,6 +1022,8 @@ class ReaderPreferences {
         orElse: () => ReaderDialogueHighlightStyle.automatic,
       ),
       continuousReading: _boolean(preferences, _continuousReadingKey) ?? true,
+      neighborChapterPrefetchCount:
+          (_number(preferences, _neighborChapterPrefetchCountKey) ?? 1).round(),
       scrollChapterMode: ReaderScrollChapterMode.values.firstWhere(
         (mode) => mode.name == preferences.getString(_scrollChapterModeKey),
         orElse: () => ReaderScrollChapterMode.joined,
@@ -1122,6 +1140,10 @@ class ReaderPreferences {
         value.dialogueHighlightStyle.name,
       ),
       preferences.setBool(_continuousReadingKey, value.continuousReading),
+      preferences.setInt(
+        _neighborChapterPrefetchCountKey,
+        value.neighborChapterPrefetchCount,
+      ),
       preferences.setString(
         _scrollChapterModeKey,
         value.scrollChapterMode.name,
