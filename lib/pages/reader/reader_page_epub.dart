@@ -366,6 +366,15 @@ extension _ReaderPageEpub on _ReaderPageState {
         type: 'location',
       );
     }
+    final search = active ? _searchHighlight : null;
+    if (search != null) {
+      add(
+        search.start,
+        search.end,
+        _effectivePreset.selectionAccentColor,
+        type: 'search',
+      );
+    }
     if (_preferences.dialogueHighlight) {
       for (final block in layout.blocks) {
         for (final range

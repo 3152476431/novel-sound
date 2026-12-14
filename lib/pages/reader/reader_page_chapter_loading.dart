@@ -325,6 +325,7 @@ extension _ReaderPageChapterLoading on _ReaderPageState {
     // currently on screen, not the page that was current when composition
     // started. When the previous pass already tore down the layout, fall back
     // to the saved source offset so a queued AI revision cannot reset to 0.
+    _closeSearchSession();
     final anchor = _chapterLayout == null
         ? (_savedPosition?['textOffset'] as int?) ?? beforeAnchor
         : _aiAnchorOffset();
@@ -375,6 +376,8 @@ extension _ReaderPageChapterLoading on _ReaderPageState {
     _cancelVideoOpen();
     _locationHighlightTimer?.cancel();
     _locationHighlight = null;
+    _searchHighlight = null;
+    _chapterFindSession = null;
     _progressPreviewActive = false;
     _pendingChapterPreview = null;
     _chapterPreviewFraction = null;
@@ -792,6 +795,7 @@ extension _ReaderPageChapterLoading on _ReaderPageState {
     final offset = hasImages
         ? _chapterLayout?.sourceOffsetForDisplay(_textOffset) ?? _textOffset
         : _chapterLayout?.legacyOffsetForText(_textOffset) ?? _textOffset;
+    _closeSearchSession();
     _setState(() {
       if (restoring) {
         // A fast refresh may finish before the old cache's first layout.

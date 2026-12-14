@@ -71,6 +71,7 @@ import '../services/volume_key.dart';
 import '../services/reader_bookmark_store.dart';
 import '../services/playlet_share.dart';
 import '../services/reader_full_search.dart';
+import '../services/reader_search_options.dart';
 import '../services/reader_history.dart';
 import '../services/reader_chapter_order.dart';
 import '../services/audio_preferences.dart';
@@ -297,6 +298,7 @@ class _ReaderPageState extends State<ReaderPage>
 
   Future<void> _onReplacementChanged() async {
     if (!mounted || _loading || _error != null) return;
+    _closeSearchSession();
     final generation = ++_replacementGeneration;
     final loadGeneration = _loadGeneration;
     final chapter = _chapter;
