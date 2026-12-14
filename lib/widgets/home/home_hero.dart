@@ -157,7 +157,7 @@ class _HomeHeroState extends State<HomeHero> {
                 ),
               ),
               if (widget.onCategory != null) ...[
-                const SizedBox(width: 12),
+                const SizedBox(width: 8),
                 _categoryPill(palette, barHeight, barRadius, barBorder),
               ],
               const SizedBox(width: 8),
