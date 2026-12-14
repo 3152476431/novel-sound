@@ -21,11 +21,11 @@ extension _ReaderPageNavigation on _ReaderPageState {
       return count <= 1 ? 0 : (_pageIndex / (count - 1)).clamp(0.0, 1.0);
     }
     if (!_scrollController.hasClients) return null;
-    final max = _joined
-        ? _chapterLayout!.maxScroll
-        : _scrollController.position.maxScrollExtent;
+    final max = _joined ? _chapterLayout!.maxScroll : _chapterLayout!.maxScroll;
     final offset = _joined
         ? _joinedKey.currentState?.position?.scroll ?? _lastPosition
+        : _preferences.textLayoutMode == ReaderTextLayoutMode.vertical
+        ? -_scrollController.offset
         : _scrollController.offset;
     return max <= 0 ? 0 : (offset / max).clamp(0.0, 1.0);
   }

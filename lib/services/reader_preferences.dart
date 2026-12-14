@@ -19,6 +19,10 @@ enum ReaderTitleAlignment { start, center, hidden }
 
 enum ReaderPageMode { paged, scroll }
 
+/// Independent text-writing layout. Paging and scrolling remain the physical
+/// navigation mode; vertical text always flows from the top of each column.
+enum ReaderTextLayoutMode { horizontal, vertical }
+
 enum ReaderAutoReadPageMode { cover, scroll }
 
 enum ReaderScrollChapterMode { replace, joined }
@@ -180,6 +184,7 @@ class ReaderPreferences {
   static const _firstLineIndentKey = 'reader_first_line_indent';
   static const _justifyTextKey = 'reader_justify_text';
   static const _pageModeKey = 'reader_page_mode';
+  static const _textLayoutModeKey = 'reader_text_layout_mode';
   static const _pageTurnStyleKey = 'reader_page_turn_style';
   static const _columnModeKey = 'reader_column_mode';
   static const _volumeKeyTurnKey = 'reader_volume_key_turn';
@@ -237,6 +242,7 @@ class ReaderPreferences {
   final bool firstLineIndent;
   final bool justifyText;
   final ReaderPageMode pageMode;
+  final ReaderTextLayoutMode textLayoutMode;
   final ReaderPageTurnStyle pageTurnStyle;
   final ReaderColumnMode columnMode;
   final bool volumeKeyTurn;
@@ -347,6 +353,7 @@ class ReaderPreferences {
       : 0;
 
   int columnsFor(Size viewport) {
+    if (textLayoutMode == ReaderTextLayoutMode.vertical) return 1;
     if (pageMode == ReaderPageMode.scroll) return 1;
     final mode = style.values['doubleHorizontalPage'];
     if (mode is! num) return columnMode.resolveColumns(viewport);
@@ -390,6 +397,7 @@ class ReaderPreferences {
     this.firstLineIndent = true,
     this.justifyText = true,
     this.pageMode = ReaderPageMode.paged,
+    this.textLayoutMode = ReaderTextLayoutMode.horizontal,
     this.pageTurnStyle = ReaderPageTurnStyle.slide,
     this.columnMode = ReaderColumnMode.auto,
     this.volumeKeyTurn = false,
@@ -452,6 +460,7 @@ class ReaderPreferences {
     bool? firstLineIndent,
     bool? justifyText,
     ReaderPageMode? pageMode,
+    ReaderTextLayoutMode? textLayoutMode,
     ReaderPageTurnStyle? pageTurnStyle,
     ReaderColumnMode? columnMode,
     bool? volumeKeyTurn,
@@ -549,6 +558,7 @@ class ReaderPreferences {
       firstLineIndent: firstLineIndent ?? this.firstLineIndent,
       justifyText: justifyText ?? this.justifyText,
       pageMode: pageMode ?? this.pageMode,
+      textLayoutMode: textLayoutMode ?? this.textLayoutMode,
       pageTurnStyle: pageTurnStyle ?? this.pageTurnStyle,
       columnMode: columnMode ?? this.columnMode,
       volumeKeyTurn: volumeKeyTurn ?? this.volumeKeyTurn,
@@ -639,6 +649,7 @@ class ReaderPreferences {
           : firstLineIndent,
       justifyText: justifyText,
       pageMode: pageMode,
+      textLayoutMode: textLayoutMode,
       pageTurnStyle: pageTurnStyle,
       columnMode: columnMode,
       volumeKeyTurn: volumeKeyTurn,
@@ -697,6 +708,7 @@ class ReaderPreferences {
     'firstLineIndent': firstLineIndent,
     'justifyText': justifyText,
     'pageMode': pageMode.name,
+    'textLayoutMode': textLayoutMode.name,
     'pageTurnStyle': pageTurnStyle.name,
     'columnMode': columnMode.name,
     'volumeKeyTurn': volumeKeyTurn,
@@ -817,6 +829,11 @@ class ReaderPreferences {
         ReaderPageMode.values,
         map['pageMode'],
         defaults.pageMode,
+      ),
+      textLayoutMode: _readerEnum(
+        ReaderTextLayoutMode.values,
+        map['textLayoutMode'],
+        defaults.textLayoutMode,
       ),
       pageTurnStyle: _pageTurnStyle(
         map['pageTurnStyle'],
@@ -990,6 +1007,10 @@ class ReaderPreferences {
         (value) => value.name == preferences.get(_pageModeKey),
         orElse: () => ReaderPageMode.paged,
       ),
+      textLayoutMode: ReaderTextLayoutMode.values.firstWhere(
+        (value) => value.name == preferences.get(_textLayoutModeKey),
+        orElse: () => ReaderTextLayoutMode.horizontal,
+      ),
       pageTurnStyle: _pageTurnStyle(
         preferences.get(_pageTurnStyleKey),
         ReaderPageTurnStyle.slide,
@@ -1112,6 +1133,7 @@ class ReaderPreferences {
       preferences.setBool(_firstLineIndentKey, value.firstLineIndent),
       preferences.setBool(_justifyTextKey, value.justifyText),
       preferences.setString(_pageModeKey, value.pageMode.name),
+      preferences.setString(_textLayoutModeKey, value.textLayoutMode.name),
       preferences.setString(_pageTurnStyleKey, value.pageTurnStyle.name),
       preferences.setString(_columnModeKey, value.columnMode.name),
       preferences.setBool(_volumeKeyTurnKey, value.volumeKeyTurn),

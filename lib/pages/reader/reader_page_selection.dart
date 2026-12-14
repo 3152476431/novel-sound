@@ -173,6 +173,7 @@ extension _ReaderPageSelection on _ReaderPageState {
       textOffset: localOffset,
       isStart: isStart,
       columnWidth: layout.spec.width,
+      spec: layout.spec,
     );
     return entry.box.localToGlobal(anchor);
   }

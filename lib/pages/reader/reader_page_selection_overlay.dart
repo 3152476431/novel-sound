@@ -139,6 +139,7 @@ extension _ReaderPageSelectionOverlay on _ReaderPageState {
       textOffset: localOffset,
       isStart: isStart,
       columnWidth: layout.spec.width,
+      spec: layout.spec,
     );
     final overlayBox =
         _selectionOverlayKey.currentContext?.findRenderObject() as RenderBox?;

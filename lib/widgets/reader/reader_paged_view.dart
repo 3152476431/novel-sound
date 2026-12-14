@@ -1926,7 +1926,7 @@ class ReaderPageContent extends StatelessWidget {
     final columnStride = spec.width + spec.columnGap;
     final content = SizedBox(
       width: spec.pageWidth,
-      height: page.height,
+      height: spec.isVertical ? spec.pageHeight : page.height,
       child: Stack(
         children: [
           if (spec.columns > 1)
@@ -1946,10 +1946,23 @@ class ReaderPageContent extends StatelessWidget {
             ),
           for (final fragment in page.fragments)
             Positioned(
-              top: fragment.top,
-              left: fragment.column * columnStride,
-              width: fragment.block.isTable ? spec.pageWidth : spec.width,
-              height: fragment.height,
+              top: spec.isVertical ? 0 : fragment.top,
+              left: spec.isVertical
+                  ? fragment.top -
+                        (fragment.firstLine == fragment.lastLine
+                            ? 0
+                            : (fragment.lastLine - fragment.firstLine) *
+                                  fragment
+                                      .block
+                                      .lines[fragment.firstLine]
+                                      .height)
+                  : fragment.column * columnStride,
+              width: spec.isVertical
+                  ? fragment.height
+                  : fragment.block.isTable
+                  ? spec.pageWidth
+                  : spec.width,
+              height: spec.isVertical ? spec.pageHeight : fragment.height,
               child: Builder(
                 builder: (context) {
                   final keySuffix = fragment.column == 0
@@ -1987,15 +2000,32 @@ class ReaderPageContent extends StatelessWidget {
                         )
                       : text;
                   final body = ClipRect(
-                    child: OverflowBox(
-                      alignment: Alignment.topLeft,
-                      minHeight: fragment.block.height,
-                      maxHeight: fragment.block.height,
-                      child: Transform.translate(
-                        offset: Offset(0, -fragment.sourceTop),
-                        child: marked,
-                      ),
-                    ),
+                    child: spec.isVertical
+                        ? OverflowBox(
+                            alignment: Alignment.topLeft,
+                            minWidth: fragment.block.height,
+                            maxWidth: fragment.block.height,
+                            minHeight: spec.viewport.height,
+                            maxHeight: spec.viewport.height,
+                            child: Transform.translate(
+                              offset: Offset(
+                                fragment.sourceTop +
+                                    fragment.height -
+                                    fragment.block.height,
+                                0,
+                              ),
+                              child: marked,
+                            ),
+                          )
+                        : OverflowBox(
+                            alignment: Alignment.topLeft,
+                            minHeight: fragment.block.height,
+                            maxHeight: fragment.block.height,
+                            child: Transform.translate(
+                              offset: Offset(0, -fragment.sourceTop),
+                              child: marked,
+                            ),
+                          ),
                   );
                   if (fragment.block.isCode) return body;
                   return fragment.block.isImage || fragment.block.isTable
