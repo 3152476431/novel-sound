@@ -123,6 +123,10 @@ extension _ReaderPageEpub on _ReaderPageState {
       layout,
       ideas: _ideas,
       underlines: _underlines,
+      paragraphUnderlineColors: {
+        for (final entry in _paragraphUnderlineColors.entries)
+          entry.key: Color(entry.value),
+      },
       rangeUnderlines: _rangeUnderlines,
       displayRevision: _aiRevision,
       sceneRevision: _readerSceneRevision,
@@ -315,7 +319,9 @@ extension _ReaderPageEpub on _ReaderPageState {
         add(
           mark.start,
           mark.end,
-          _effectivePreset.selectionUnderlineColor,
+          mark.payload == null && mark.color != null
+              ? Color(mark.color!)
+              : _effectivePreset.selectionUnderlineColor,
           underline: true,
           dashed: mark.dashed,
           deletion: mark.deletion,
@@ -327,7 +333,9 @@ extension _ReaderPageEpub on _ReaderPageState {
         add(
           layout.displayOffsetForSource(mark.start),
           layout.displayOffsetForSource(mark.end, bias: TextBoundaryBias.end),
-          _effectivePreset.selectionUnderlineColor,
+          mark.payload == null && mark.color != null
+              ? Color(mark.color!)
+              : _effectivePreset.selectionUnderlineColor,
           underline: true,
           dashed: mark.dashed,
           type: 'underline',
@@ -335,12 +343,11 @@ extension _ReaderPageEpub on _ReaderPageState {
       }
     }
     for (final block in layout.blocks) {
-      if (block.textId != null &&
-          (chapter?.underlines ?? _underlines).contains(block.textId)) {
+      if (block.textId != null && block.underlined) {
         add(
           block.start,
           block.end,
-          _effectivePreset.selectionUnderlineColor,
+          block.underlineColor ?? _effectivePreset.selectionUnderlineColor,
           underline: true,
           type: 'paragraph',
         );

@@ -114,6 +114,7 @@ import '../widgets/reader/reader_joined_scroll.dart';
 import '../widgets/reader/cue_index.dart';
 import '../widgets/reader/reader_bookmarks_panel.dart';
 import '../widgets/reader/reader_book_notes.dart';
+import '../widgets/reader/reader_underline_editor.dart';
 import '../widgets/reader/reader_chrome.dart';
 import '../widgets/reader/reader_classic_chrome.dart';
 import '../widgets/reader/reader_classic_more_sheet.dart';

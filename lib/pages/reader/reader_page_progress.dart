@@ -82,6 +82,12 @@ extension _ReaderPageProgress on _ReaderPageState {
                 ? _ideas.bubbleVariants
                 : const {},
             underlinedParagraphs: _underlines,
+            paragraphUnderlineColors: {
+              for (final entry in _paragraphUnderlineColors.entries)
+                entry.key: Color(entry.value),
+            },
+            defaultParagraphUnderlineColor:
+                _effectivePreset.selectionUnderlineColor,
             bubbleBuilder: bubblesVisible
                 ? (paraIndex, count, variant) => _buildParagraphBubble(
                     paraIndex,

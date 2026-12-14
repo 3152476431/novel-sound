@@ -463,6 +463,7 @@ extension _ReaderPageChapterLoading on _ReaderPageState {
         // refetching below may still update them if the data changed.
         _ideas = ideas;
         _underlines = underlines?.ids ?? const {};
+        _paragraphUnderlineColors = underlines?.paragraphColors ?? const {};
         _rangeUnderlines = underlines?.ranges ?? const [];
         if (cachedIdeas != null) ++_ideasRevision;
         if (underlines != null) ++_underlineRevision;
