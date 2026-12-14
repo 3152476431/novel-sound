@@ -89,7 +89,7 @@ class AppLocalizations {
     'navBookshelf': '书架',
     'navMine': '我的',
     'settingsTitle': '设置',
-    'settingsAppearanceTitle': '外观与界面',
+    'settingsAppearanceTitle': '外观设置',
     'settingsAppearanceSubtitle': '主题风格、语言与显示效果',
     'settingsReadingTitle': '阅读设置',
     'settingsListeningTitle': '听书设置',
@@ -106,8 +106,7 @@ class AppLocalizations {
         'Core navigation, settings, and language flows in English',
     'languageFollowSystem': '跟随系统',
     'languageFollowSystemDesc': '根据系统语言自动选择简体中文或英语，其余语言自动回退简体中文',
-    'languageCoverageNotice':
-        '当前已完整交付简体中文与英语的核心界面与设置流程；其他语言仍在翻译计划中，不会显示原始占位键。',
+    'languageCoverageNotice': '当前已完整交付简体中文与英语的核心界面与设置流程；其他语言仍在翻译计划中，不会显示原始占位键。',
     'languagePreviewTitle': '当前语言预览',
     'languageSavedToast': '语言设置已保存',
     'actionCancel': '取消',
