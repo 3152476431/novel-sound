@@ -496,23 +496,24 @@ extension _ReaderPageProgress on _ReaderPageState {
           : 0.0;
       return ((index ?? _index) + fraction) / _chapters.length;
     }
-    final fraction =
-        (maxScroll ??
-                (_scrollController.hasClients
-                    ? _chapterLayout?.maxScroll ??
-                          _scrollController.position.maxScrollExtent
-                    : 0)) >
-            0
+    final vertical =
+        _preferences.textLayoutMode == ReaderTextLayoutMode.vertical;
+    final denominator =
+        maxScroll ??
+        (_scrollController.hasClients
+            ? (vertical
+                  ? (_chapterLayout?.maxScroll ??
+                        _scrollController.position.maxScrollExtent)
+                  : _scrollController.position.maxScrollExtent)
+            : 0);
+    final fraction = denominator > 0
         ? (position ??
                   (_scrollController.hasClients
-                      ? (_preferences.textLayoutMode ==
-                                ReaderTextLayoutMode.vertical
+                      ? (vertical
                             ? -_scrollController.offset
                             : _scrollController.offset)
                       : 0)) /
-              (maxScroll ??
-                  _chapterLayout?.maxScroll ??
-                  _scrollController.position.maxScrollExtent)
+              denominator
         : 0.0;
     return ((index ?? _index) + fraction.clamp(0.0, 1.0)) / _chapters.length;
   }

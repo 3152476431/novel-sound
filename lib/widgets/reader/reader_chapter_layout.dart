@@ -958,7 +958,7 @@ class ReaderChapterLayout {
         (spec.isVertical ? spec.paddingRight : spec.paddingBottom) +
         (spec.isVertical ? spec.viewport.height : spec.footerHeight) +
         32 -
-        spec.pageFlowExtent,
+        (spec.isVertical ? spec.viewport.width : spec.viewport.height),
   );
 
   int pageForOffset(int offset) =>
