@@ -41,6 +41,7 @@ import 'pages/mine_page.dart';
 import 'pages/plugin_source_pages.dart';
 import 'pages/theme_page.dart';
 import 'services/app_log.dart';
+import 'services/chinese_render_binding.dart';
 import 'services/logging/application_exit_info.dart';
 import 'services/frame_stats.dart';
 import 'services/shell_visibility.dart';
@@ -115,7 +116,7 @@ Future<void> main() async {
   // `[E] framework: Zone mismatch`，2026-10-25），把真正的异常淹没在启动
   // 噪声里。因此整条启动流程收进同一个受保护的 Zone。
   await runZonedGuarded(() async {
-    WidgetsFlutterBinding.ensureInitialized();
+    AppWidgetsFlutterBinding.ensureInitialized();
     // Explicitly clear Android's previous auto-enter parameters before playback.
     unawaited(PipService.instance.update(auto: false, width: 16, height: 9));
     unawaited(
@@ -497,6 +498,7 @@ class _FqAppState extends State<FqApp> {
                     themeTransitionEnabledNotifier,
                     softwareGpuRenderingNotifier,
                     AppLocaleService.instance.preference,
+                    AppLocaleService.instance.dictionaryRevision,
                   ]),
                   builder: (context, _) {
                     final softwareGpu = usesSoftwareGpuRendering;
