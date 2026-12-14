@@ -1,4 +1,5 @@
 import '../services/tablet_preferences.dart';
+
 import 'dart:async';
 
 import 'package:cupertino_ui/cupertino_ui.dart';
@@ -43,6 +44,7 @@ import 'proxy_settings_page.dart';
 import 'boss_key_settings_page.dart';
 import 'playback_hotkey_settings_page.dart';
 import 'cached_library_page.dart';
+import 'screen_capture_settings_page.dart';
 import 'library_backup_page.dart';
 import 'multi_device_sync_page.dart';
 import 'settings_category_page.dart';
@@ -231,6 +233,19 @@ class _SettingsPageState extends State<SettingsPage> {
         subtitle: '启动页、短剧功能、振动与桌面快捷键',
         group: SettingsCategoryGroup.experience,
         items: [
+          SettingsItem(
+            icon: CupertinoIcons.eye_slash,
+            title: '截图与录屏保护',
+            subtitle: isAndroidPlatform
+                ? 'Android 系统级阻止截图与录屏捕获'
+                : '当前平台不支持系统级截图或录屏拦截',
+            onTap: (context, _) => Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => const ScreenCaptureSettingsPage(),
+              ),
+            ),
+          ),
           _startupDefaultPageItem(),
           _autoOpenLastReadItem(),
           SettingsItem(
