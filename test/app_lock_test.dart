@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart' as crypto;
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -71,6 +72,37 @@ void main() {
       await service.load(retry: true);
       expect(service.status, AppLockStatus.disabled);
     });
+
+    test(
+      'missing platform channel and unsigned iOS simulator entitlement degrade to disabled while other keychain errors fail closed',
+      () async {
+        final missingStorage = _MemorySecureStorage()
+          ..readError = MissingPluginException('no channel');
+        final missingService = _service(missingStorage);
+        await missingService.load();
+        expect(missingService.status, AppLockStatus.disabled);
+
+        final simulatorStorage = _MemorySecureStorage()
+          ..readError = PlatformException(
+            code: 'KEYCHAIN',
+            message: 'A required entitlement is not present.',
+            details: -34018,
+          );
+        final simulatorService = _service(simulatorStorage);
+        await simulatorService.load();
+        expect(simulatorService.status, AppLockStatus.disabled);
+
+        final lockedKeychainStorage = _MemorySecureStorage()
+          ..readError = PlatformException(
+            code: 'KEYCHAIN',
+            message: 'User interaction is not allowed.',
+            details: -25308,
+          );
+        final lockedKeychainService = _service(lockedKeychainStorage);
+        await lockedKeychainService.load();
+        expect(lockedKeychainService.status, AppLockStatus.unavailable);
+      },
+    );
   });
 
   testWidgets('cold start locks; inactive is ignored; background relocks', (
@@ -187,9 +219,11 @@ class _MemorySecureStorage implements SecureKeyStorage {
   final values = <String, String>{};
   bool failReads = false;
   bool failWrites = false;
+  Object? readError;
 
   @override
   Future<String?> read(String key) async {
+    if (readError != null) throw readError!;
     if (failReads) throw StateError('secure storage unavailable');
     return values[key];
   }

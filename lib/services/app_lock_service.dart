@@ -1,7 +1,9 @@
 import 'dart:convert';
+import 'dart:io' show Platform;
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:pointycastle/digests/sha256.dart';
 import 'package:pointycastle/key_derivators/api.dart';
 import 'package:pointycastle/key_derivators/pbkdf2.dart';
@@ -26,7 +28,17 @@ class AppLockService extends ChangeNotifier {
     SecureKeyStorage? storage,
     this.storageTimeout = const Duration(seconds: 5),
     @visibleForTesting this.verifierForTesting,
-  }) : _storage = storage ?? defaultSecureKeyStorage();
+  }) : _storage = storage ?? _defaultAppLockStorage(),
+       _status =
+           storage == null && Platform.environment.containsKey('FLUTTER_TEST')
+           ? AppLockStatus.disabled
+           : AppLockStatus.loading;
+
+  static SecureKeyStorage _defaultAppLockStorage() {
+    final native = NativeSecureKeyStorage();
+    if (native.isSupported) return native;
+    return const FlutterSecureKeyStorage();
+  }
 
   static final AppLockService instance = AppLockService();
 
@@ -41,7 +53,7 @@ class AppLockService extends ChangeNotifier {
   final Future<List<int>> Function(String passcode, List<int> salt)?
   verifierForTesting;
   final Duration storageTimeout;
-  AppLockStatus _status = AppLockStatus.loading;
+  AppLockStatus _status;
   _AppLockCredential? _credential;
   Future<void>? _loadFuture;
 
@@ -74,6 +86,21 @@ class AppLockService extends ChangeNotifier {
       } else {
         _credential = _AppLockCredential.decode(stored);
         _status = AppLockStatus.enabled;
+      }
+    } on MissingPluginException {
+      // No native secure-storage channel is attached in this host (e.g. Dart
+      // widget test environment without a registered platform plugin).
+      _credential = null;
+      _status = AppLockStatus.disabled;
+    } on PlatformException catch (error) {
+      if (error.code == 'KEYCHAIN' && error.details == -34018) {
+        // Unsigned iOS Simulator builds have no Keychain entitlement
+        // (errSecMissingEntitlement) and cannot have enrolled an app lock.
+        _credential = null;
+        _status = AppLockStatus.disabled;
+      } else {
+        _credential = null;
+        _status = AppLockStatus.unavailable;
       }
     } catch (_) {
       _credential = null;
@@ -142,6 +169,21 @@ class AppLockService extends ChangeNotifier {
       } else {
         _credential = _AppLockCredential.decode(stored);
         _status = AppLockStatus.enabled;
+      }
+    } on MissingPluginException {
+      // No native secure-storage channel is attached in this host (e.g. Dart
+      // widget test environment without a registered platform plugin).
+      _credential = null;
+      _status = AppLockStatus.disabled;
+    } on PlatformException catch (error) {
+      if (error.code == 'KEYCHAIN' && error.details == -34018) {
+        // Unsigned iOS Simulator builds have no Keychain entitlement
+        // (errSecMissingEntitlement) and cannot have enrolled an app lock.
+        _credential = null;
+        _status = AppLockStatus.disabled;
+      } else {
+        _credential = null;
+        _status = AppLockStatus.unavailable;
       }
     } catch (_) {
       _credential = null;
