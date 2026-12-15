@@ -96,6 +96,27 @@ class FanqieLibraryImport {
 
   void markShelfIncomplete(String reason) => _shelfProblem ??= reason;
 
+  void _recordExpected(int total) {
+    if (_expected != null && _expected != total) {
+      _shelfProblem ??= '上游书架总数发生变化';
+    } else {
+      _expected = total;
+    }
+  }
+
+  static int? _listCount(Map data) {
+    for (final field in [
+      'book_shelf_info_all',
+      'book_shelf_info',
+      'book_list',
+      'data_list',
+    ]) {
+      final value = data[field];
+      if (value is List) return value.length;
+    }
+    return null;
+  }
+
   void _observePage(Map<String, dynamic> source, dynamic data) {
     final resource = source['resource'];
     final snapshot = resource == 'shelf_list' || resource == 'shelf_info';
@@ -135,15 +156,25 @@ class FanqieLibraryImport {
     if (present.isNotEmpty && !present.any((field) => data[field] is List)) {
       markShelfIncomplete('书架响应缺少有效列表');
     }
+    final listCount = _listCount(data);
+    final snapshotLimit = source['snapshotLimit'];
+    if (snapshotLimit is int &&
+        snapshotLimit > 0 &&
+        listCount != null &&
+        listCount < snapshotLimit &&
+        more != true &&
+        all != false) {
+      // A snapshot shorter than the requested upstream count bound proves no
+      // further rows exist even though this endpoint omits an explicit total.
+      _recordExpected(listCount);
+    }
     for (final field in ['total_count', 'total']) {
       if (!data.containsKey(field)) continue;
       final total = int.tryParse('${data[field]}');
       if (total == null || total < 0) {
         _shelfProblem ??= '书架总数无效';
-      } else if (_expected != null && _expected != total) {
-        _shelfProblem ??= '上游书架总数发生变化';
       } else {
-        _expected = total;
+        _recordExpected(total);
       }
     }
   }

@@ -17,6 +17,7 @@ typedef FanqieLibraryResourceLoader =
       int bookType,
       List<String> bookIds,
       String? folderId,
+      int? count,
     });
 
 typedef FanqieBookMetadataLoader =
@@ -30,6 +31,7 @@ Future<Map<String, dynamic>> _loadLibraryResource({
   int bookType = 0,
   List<String> bookIds = const [],
   String? folderId,
+  int? count,
 }) => ApiClient.instance.fanqieLibraryResource(
   cookie: cookie,
   resource: resource,
@@ -38,6 +40,7 @@ Future<Map<String, dynamic>> _loadLibraryResource({
   bookType: bookType,
   bookIds: bookIds,
   folderId: folderId,
+  count: count,
 );
 
 class FanqieLibraryCaptureService {
@@ -45,6 +48,7 @@ class FanqieLibraryCaptureService {
     FanqieLibraryResourceLoader? resourceLoader,
     FanqieBookMetadataLoader? metadataLoader,
     this.responseLimit = 2000,
+    this.shelfSnapshotLimit = 20000,
   }) : _resourceLoader = resourceLoader ?? _loadLibraryResource,
        _metadataLoader =
            metadataLoader ?? ApiClient.instance.fanqieBookMetadata;
@@ -54,6 +58,11 @@ class FanqieLibraryCaptureService {
   final FanqieLibraryResourceLoader _resourceLoader;
   final FanqieBookMetadataLoader _metadataLoader;
   final int responseLimit;
+
+  /// Upstream `bookshelf/list` defaults to 1000 rows and accepts a `count`
+  /// bound up to 20000. A response shorter than this proves it is exhaustive;
+  /// an exact match is reported as incomplete because no offset cursor exists.
+  final int shelfSnapshotLimit;
 
   Future<FanqieLibraryCapture?> collect(
     BackendRequest request,
@@ -73,6 +82,7 @@ class FanqieLibraryCaptureService {
       _resourceLoader,
       _metadataLoader,
       responseLimit,
+      shelfSnapshotLimit,
     );
     return ApiClient.instance.withCancellation(request, run.collect);
   }
@@ -112,6 +122,7 @@ class FanqieLibraryCaptureService {
       _resourceLoader,
       _metadataLoader,
       responseLimit,
+      shelfSnapshotLimit,
     ).resumeMetadata(capture),
   );
 }
@@ -133,6 +144,7 @@ class _Collection {
     this.resourceLoader,
     this.metadataLoader,
     this.responseLimit,
+    this.shelfSnapshotLimit,
   );
   final String cookie;
   final BackendRequest request;
@@ -140,6 +152,8 @@ class _Collection {
   final FanqieLibraryResourceLoader resourceLoader;
   final FanqieBookMetadataLoader metadataLoader;
   final int responseLimit;
+  final int shelfSnapshotLimit;
+  bool _shelfCountUnsupported = false;
   final shelfImport = FanqieLibraryImport();
   Map<String, dynamic>? seededCoverage;
   final sources = <Map<String, dynamic>>[];
@@ -386,11 +400,28 @@ class _Collection {
     return ids;
   }
 
+  static int? _listLength(dynamic data) {
+    if (data is! Map) return null;
+    for (final field in [
+      'book_shelf_info_all',
+      'book_shelf_info',
+      'book_list',
+      'data_list',
+    ]) {
+      final value = data[field];
+      if (value is List) return value.length;
+    }
+    return null;
+  }
+
   Future<void> _collectSnapshot(String resource) async {
     var offset = 0;
     final seen = <String>{};
     for (var page = 0; page < 200; page++) {
-      final payload = await _fetch(resource, offset: offset);
+      final count = resource == 'shelf_list' && !_shelfCountUnsupported
+          ? shelfSnapshotLimit
+          : null;
+      final payload = await _fetch(resource, offset: offset, count: count);
       if (payload == null) return;
       final data = payload['data'];
       if (data is! Map) {
@@ -398,6 +429,15 @@ class _Collection {
           resource,
           offset: offset,
           note: '书架响应缺少数据，未假定已采集完毕',
+        );
+        return;
+      }
+      final rows = _listLength(data);
+      if (count != null && rows != null && rows >= count) {
+        await _noteIncomplete(
+          resource,
+          offset: offset,
+          note: '书架单次返回达到请求上限 $count 本，无法确认是否完整',
         );
         return;
       }
@@ -468,6 +508,7 @@ class _Collection {
     int offset = 0,
     List<String> ids = const [],
     String? folder,
+    int? count,
   }) async {
     progress('正在采集 $resource，已保存 ${sources.length} 个响应');
     final source = <String, dynamic>{
@@ -476,6 +517,7 @@ class _Collection {
       'offset': offset,
       if (ids.isNotEmpty) 'bookIds': ids,
       'folderId': ?folder,
+      'snapshotLimit': ?count,
       'receivedAt': DateTime.now().toUtc().toIso8601String(),
     };
     try {
@@ -488,6 +530,7 @@ class _Collection {
         bookType: type,
         bookIds: ids,
         folderId: folder,
+        count: count,
       );
       final selected = result['device_id'];
       if (selected is! String ||
@@ -527,6 +570,27 @@ class _Collection {
       rethrow;
     } on _CaptureStorage {
       rethrow;
+    } on ApiException catch (error) {
+      if (count != null &&
+          error.statusCode == 400 &&
+          error.message.contains('书架采集')) {
+        // Older bundled cores reject the optional count field. Retry without
+        // it so capture stays compatible; the source is then left unverified.
+        _shelfCountUnsupported = true;
+        return _fetch(
+          resource,
+          type: type,
+          offset: offset,
+          ids: ids,
+          folder: folder,
+        );
+      }
+      await _add({
+        ...source,
+        'status': 'failed',
+        'note': '接口拒绝采集参数，未保存异常详情和请求凭证',
+      });
+      return null;
     } on Exception {
       await _add({
         ...source,
