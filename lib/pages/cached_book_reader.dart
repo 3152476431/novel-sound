@@ -172,7 +172,9 @@ class _RecentBookReaderState extends State<_RecentBookReader>
     if (loader == null || _refreshing) return;
     _refreshing = true;
     try {
-      final chapters = await loader(widget.item.id);
+      final chapters = await loader(
+        isShuqiItem(widget.item) ? widget.book.id : widget.item.id,
+      );
       if (mounted && chapters.isNotEmpty) {
         setState(() => _chapters = chapters);
       }
