@@ -216,6 +216,7 @@ mixin _ReaderPageFields on State<ReaderPage> {
   double _einkLastScrollOffset = 0;
 
   Timer? _einkScrollSettleTimer;
+  int _einkScrollTurnsInFlight = 0;
   EinkRefreshMode? _requestedEinkRefreshMode;
   bool _einkRefreshScheduled = false;
 

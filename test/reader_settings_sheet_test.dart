@@ -1125,7 +1125,29 @@ void main() {
     });
 
     for (final pageMode in ['paged', 'scroll']) {
-      testWidgets('全刷模式 $pageMode 翻页只清一次残影，不受间隔关闭影响', (tester) async {
+      testWidgets('全刷模式 $pageMode 每翻满两页才调用一次厂商全刷', (tester) async {
+        SharedPreferences.setMockInitialValues({
+          'reader_page_mode': pageMode,
+          'reader_theme_preset': 'eink',
+          'reader_eink_refresh_mode': 'full',
+          'reader_eink_refresh_interval': 2,
+        });
+        await _mountReader(tester, paragraphCount: 100);
+        expect(calls, ['getCapabilities', 'full']);
+        for (var turn = 1; turn <= 4; turn++) {
+          await nextPage(tester);
+          await tester.pump(const Duration(milliseconds: 350));
+          expect(
+            calls.where((call) => call == 'fullRefresh'),
+            hasLength(turn ~/ 2),
+            reason: '第 $turn 次翻页后（含滚停等待）',
+          );
+        }
+        await tester.pumpWidget(const SizedBox.shrink());
+        expect(calls.last, 'restore');
+      });
+
+      testWidgets('全刷模式 $pageMode 关闭整屏刷新后翻页不触发全刷', (tester) async {
         SharedPreferences.setMockInitialValues({
           'reader_page_mode': pageMode,
           'reader_theme_preset': 'eink',
@@ -1136,7 +1158,7 @@ void main() {
         expect(calls, ['getCapabilities', 'full']);
         await nextPage(tester);
         await tester.pump(const Duration(milliseconds: 350));
-        expect(calls, ['getCapabilities', 'full', 'fullRefresh']);
+        expect(calls, ['getCapabilities', 'full']);
         await tester.pumpWidget(const SizedBox.shrink());
         expect(calls.last, 'restore');
       });
@@ -1336,7 +1358,10 @@ void _sizeView(WidgetTester tester, Size size) {
   addTearDown(tester.view.resetDevicePixelRatio);
 }
 
-Future<void> _mountReader(WidgetTester tester) async {
+Future<void> _mountReader(
+  WidgetTester tester, {
+  int paragraphCount = 40,
+}) async {
   _sizeView(tester, const Size(390, 844));
   await pumpReaderWidget(
     tester,
@@ -1352,8 +1377,10 @@ Future<void> _mountReader(WidgetTester tester) async {
         readerDevice: _Device(),
         readerStore: MemoryReaderStore(),
         chapterCache: MemoryChapterCache(),
-        chapterLoader: (_) async =>
-            List.generate(40, (index) => '第 $index 段用于测试设置面板。').join('\n\n'),
+        chapterLoader: (_) async => List.generate(
+          paragraphCount,
+          (index) => '第 $index 段用于测试设置面板。',
+        ).join('\n\n'),
       ),
     ),
   );

@@ -29,7 +29,7 @@ enum ReaderScrollChapterMode { replace, joined }
 
 /// 墨水屏厂商 EPD 刷新模式：
 /// - [system]：跟随系统默认刷新策略（沿用按页/滚动间隔触发刷新）
-/// - [full]：每次翻页/切章/滚停后触发厂商硬件全刷清残影
+/// - [full]：翻页按整屏刷新间隔调用厂商全刷，切章和连续滚动停止后单独清残影
 /// - [fast]：阅读时切入厂商快刷模式（如文石快速模式/A2），离开阅读页自动还原
 enum EinkRefreshMode {
   system,

@@ -333,6 +333,7 @@ extension _ReaderPageProgress on _ReaderPageState {
   }
 
   void _recordEinkScroll(double delta, double viewport) {
+    if (_einkScrollTurnsInFlight > 0) return;
     final mode = _effectiveEinkRefreshMode;
     if (mode != EinkRefreshMode.full) {
       if (mode == EinkRefreshMode.system && !einkModeNotifier.value) return;
@@ -381,17 +382,11 @@ extension _ReaderPageProgress on _ReaderPageState {
   }
 
   /// 墨水屏翻页刷新调度：
-  /// - 全刷清残影：每翻一页立即触发一次厂商硬件全刷；
-  /// - 快刷：保持厂商快刷，翻够 N 页（若 N > 0）插一次硬件全刷压残影；
+  /// - 全刷清残影和快刷：按「整屏刷新」间隔调用厂商全刷，0 表示关闭翻页全刷；
   /// - 跟随系统：沿用原有行为（全局墨水屏下翻够 N 页触发全刷/软件白闪）。
   void _recordEinkPageTurn() {
     if (!_einkEpdActive) return;
     final mode = _effectiveEinkRefreshMode;
-    if (mode == EinkRefreshMode.full) {
-      _einkPageCounter = 0;
-      _refreshEinkContent();
-      return;
-    }
     if (mode == EinkRefreshMode.system && !einkModeNotifier.value) return;
     final interval = _preferences.einkRefreshInterval;
     if (interval <= 0) return;
@@ -762,6 +757,14 @@ extension _ReaderPageProgress on _ReaderPageState {
       if (_autoRead.isActive) _resetAutoRead();
       _autoReadManualTurns++;
     }
+    final fullScrollTurn =
+        !_paged &&
+        _einkEpdActive &&
+        _effectiveEinkRefreshMode == EinkRefreshMode.full;
+    if (fullScrollTurn) {
+      _einkScrollSettleTimer?.cancel();
+      _einkScrollTurnsInFlight++;
+    }
     try {
       if (_loading || !_progressReady || _changingChapter) {
         final turn = _chapterTurnRequest;
@@ -802,6 +805,11 @@ extension _ReaderPageProgress on _ReaderPageState {
         await (direction < 0
             ? _epubController.previousPage()
             : _epubController.nextPage());
+        if (fullScrollTurn &&
+            mounted &&
+            _epubPosition?.scroll != position?.scroll) {
+          _recordEinkPageTurn();
+        }
         return;
       }
       if (_paged) {
@@ -835,9 +843,7 @@ extension _ReaderPageProgress on _ReaderPageState {
         return;
       }
 
-      if (_effectiveEinkRefreshMode != EinkRefreshMode.full) {
-        _recordEinkPageTurn();
-      }
+      if (!fullScrollTurn) _recordEinkPageTurn();
       final delta =
           position.viewportDimension * 0.86 * direction * (vertical ? -1 : 1);
       final target = (position.pixels + delta).clamp(
@@ -853,7 +859,9 @@ extension _ReaderPageProgress on _ReaderPageState {
           curve: Curves.easeOutCubic,
         );
       }
+      if (fullScrollTurn && mounted) _recordEinkPageTurn();
     } finally {
+      if (fullScrollTurn) _einkScrollTurnsInFlight--;
       if (!automatic) {
         _autoReadManualTurns--;
         _scheduleAutoReadGestureResume();
