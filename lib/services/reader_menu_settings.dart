@@ -148,6 +148,16 @@ class ReaderMenuSettings {
   ReaderMenuSettings update(Map<String, dynamic> changes) =>
       copyWith(config: effective.update(changes));
 
+  int get screenOrientation => integer('screenOrientation');
+
+  bool get autoRotate => switch (screenOrientation) {
+    1 || 2 || 4 || 5 => false,
+    _ => true,
+  };
+
+  ReaderMenuSettings withAutoRotate(bool enabled) =>
+      update({'screenOrientation': enabled ? '0' : '1'});
+
   // v1 saved the effective defaults on every settings change, so a persisted
   // `showBrightnessView: true` cannot establish that the reader enabled it.
   // Retain its tools/style, but require the side-toolbar switch to opt in once.
@@ -299,6 +309,7 @@ class ReaderMenuSettings {
   }
 
   static Future<ReaderMenuSettings> load() async {
+    await _writes;
     final preferences = await SharedPreferences.getInstance();
     final encoded = preferences.getString(preferenceKey);
     if (encoded == null) return ReaderMenuSettings.fromJson(defaults);
