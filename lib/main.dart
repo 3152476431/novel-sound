@@ -312,7 +312,6 @@ Future<void> _loadLocalData() async {
     optional(HiveAudioDownloadStore.instance.warmUp),
     // AI 设置/缓存/反馈箱：失败只让 AI 功能退化，不能拖住阅读。
     optional(AiReadingController.instance.init),
-    // 严格书源分离模式下，启动阶段并行初始化插件与 Legado 书源，避免首帧闪烁。
     optional(PluginManager.instance.init),
     optional(LegadoSourceStore.instance.init),
     // 主题样式与 SharedPreferences 一并并行：两者都是启动链上的必要项，
@@ -1052,17 +1051,13 @@ class _RootShellState extends State<RootShell> with TickerProviderStateMixin {
       case 0:
         return HomePage(
           scrollController: _homeScroll,
-          cueLoader: PluginManager.instance.sourceSeparationEnabled
-              ? null
-              : ApiClient.instance.searchCue,
+          cueLoader: ApiClient.instance.searchCue,
         );
       case 1:
         // iOS 首版没有原生播放器实现：把短剧页换成「暂不支持」占位，
         // 避免进入播放页时触发缺失的 fqapp/native_player 通道。
         return supportsVideoPlayback
-            ? (PluginManager.instance.sourceSeparationEnabled
-                  ? const PluginDramaTabPage()
-                  : const DramaPage())
+            ? const PluginDramaTabPage()
             : const UnsupportedFeaturePage(
                 icon: LucideIcons.clapperboard,
                 title: '短剧暂不支持',
@@ -1091,6 +1086,7 @@ class _RootShellState extends State<RootShell> with TickerProviderStateMixin {
     // 要跟着换肤，所以停在壳层的 build 里监听。
     dramaLightPageNotifier.addListener(_onDramaChromeChanged);
     PluginManager.instance.addListener(_onDramaChromeChanged);
+    LegadoSourceStore.instance.addListener(_onDramaChromeChanged);
     // 墨水屏切换后重建壳层:部分子组件据此降级动效。
     einkModeNotifier.addListener(_onEinkModeChanged);
     // 初始可见页：页面据此决定是否暂停播放器/定时器。
@@ -1275,6 +1271,7 @@ class _RootShellState extends State<RootShell> with TickerProviderStateMixin {
   void dispose() {
     dramaLightPageNotifier.removeListener(_onDramaChromeChanged);
     PluginManager.instance.removeListener(_onDramaChromeChanged);
+    LegadoSourceStore.instance.removeListener(_onDramaChromeChanged);
     einkModeNotifier.removeListener(_onEinkModeChanged);
     DramaFeaturePreferences.instance.enabled.removeListener(
       _onDramaFeatureChanged,
@@ -1303,15 +1300,9 @@ class _RootShellState extends State<RootShell> with TickerProviderStateMixin {
           return LazyIndexedStack(
             index: index,
             children: [
-              HomePage(
-                cueLoader: PluginManager.instance.sourceSeparationEnabled
-                    ? null
-                    : ApiClient.instance.searchCue,
-              ),
+              HomePage(cueLoader: ApiClient.instance.searchCue),
               if (DramaFeaturePreferences.instance.enabled.value)
-                (PluginManager.instance.sourceSeparationEnabled
-                    ? const PluginDramaTabPage()
-                    : const DramaPage())
+                const PluginDramaTabPage()
               else
                 const SizedBox.shrink(),
               LibraryPage(
@@ -1338,14 +1329,8 @@ class _RootShellState extends State<RootShell> with TickerProviderStateMixin {
     final isDramaTab = _index == 1;
     // 短剧的推荐频道压在全屏视频流上，dock 用深色玻璃；看剧/漫剧/最近/收藏
     // 是浅色页，dock 跟主题走，否则浅色外观下页面是奶白、dock 还是黑的。
-    final activeDramaPlugin = PluginManager.instance.effectiveActivePlugin;
-    final pluginDramaReady =
-        !PluginManager.instance.sourceSeparationEnabled ||
-        (activeDramaPlugin != null &&
-            (activeDramaPlugin.supportsDrama ||
-                activeDramaPlugin.supportsDiscover));
     final dramaOnVideo =
-        isDramaTab && pluginDramaReady && !dramaLightPageNotifier.value;
+        isDramaTab && usingDefaultBookSource && !dramaLightPageNotifier.value;
     // 系统导航栏（Android 底部系统自绘的那条）按当前画布取色。Flutter 的
     // light / dark 两套预设都把它写成纯黑底 + 白图标，浅色页面下会在最底部
     // 留一条突兀的黑带；短剧只有视频流（推荐）背后是视频，仍用黑。

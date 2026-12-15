@@ -24,7 +24,7 @@ import '../services/legado_source_store.dart';
 import '../services/library_store.dart';
 import '../services/plugin_manager.dart';
 import '../widgets/book_source_switcher.dart';
-import '../widgets/plugin_source_unavailable_view.dart';
+import 'plugin_discover_page.dart';
 import 'legado_book_pages.dart';
 import 'plugin_source_pages.dart';
 import '../widgets/home/classic_home_feed_states.dart';
@@ -215,10 +215,20 @@ class _HomePageState extends ConsumerState<HomePage> {
     unawaited(PluginManager.instance.init());
     unawaited(LegadoSourceStore.instance.init());
     shellVisibleTab.addListener(_onShellVisibility);
-    if (!PluginManager.instance.sourceSeparationEnabled) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) ref.read(homeProvider.notifier).load();
-      });
+    PluginManager.instance.addListener(_onSourceChanged);
+    LegadoSourceStore.instance.addListener(_onSourceChanged);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _onSourceChanged());
+  }
+
+  bool? _showDefault;
+
+  void _onSourceChanged() {
+    if (!mounted || _showDefault == usingDefaultBookSource) return;
+    setState(() => _showDefault = usingDefaultBookSource);
+    _loadMoreTimer?.cancel();
+    _loadMoreTimer = null;
+    if (usingDefaultBookSource) {
+      unawaited(ref.read(homeProvider.notifier).load());
     }
   }
 
@@ -296,6 +306,8 @@ class _HomePageState extends ConsumerState<HomePage> {
   void dispose() {
     _loadMoreTimer?.cancel();
     shellVisibleTab.removeListener(_onShellVisibility);
+    PluginManager.instance.removeListener(_onSourceChanged);
+    LegadoSourceStore.instance.removeListener(_onSourceChanged);
     _historyListenable?.removeListener(_onLocalDataChanged);
     HomeContinuePreferences.instance.dismissedId.removeListener(
       _onLocalDataChanged,
@@ -312,7 +324,7 @@ class _HomePageState extends ConsumerState<HomePage> {
   }
 
   void _onScroll() {
-    if (PluginManager.instance.sourceSeparationEnabled) return;
+    if (!usingDefaultBookSource) return;
     if (!mounted || !_visible) return;
     if (_isUgcTab(ref.read(homeProvider).tabIndex)) return;
     if (!_scroll.hasClients) {
@@ -326,7 +338,7 @@ class _HomePageState extends ConsumerState<HomePage> {
 
   /// Short and empty pages must continue even without a user scroll event.
   void _maybeLoadMore() {
-    if (PluginManager.instance.sourceSeparationEnabled) return;
+    if (!usingDefaultBookSource) return;
     if (!mounted || !_visible || _loadMoreTimer != null) return;
     final state = ref.read(homeProvider);
     if (_isUgcTab(state.tabIndex)) return;
@@ -456,13 +468,7 @@ class _HomePageState extends ConsumerState<HomePage> {
                                   LegadoSourceStore.instance,
                                 ]),
                                 builder: (context, _) {
-                                  if (PluginManager
-                                          .instance
-                                          .sourceSeparationEnabled ||
-                                      PluginManager.instance.activePlugin !=
-                                          null ||
-                                      LegadoSourceStore.instance.activeSource !=
-                                          null) {
+                                  if (!usingDefaultBookSource) {
                                     return const SizedBox.shrink();
                                   }
                                   return ValueListenableBuilder<double>(
@@ -481,6 +487,7 @@ class _HomePageState extends ConsumerState<HomePage> {
                             ),
                             const SizedBox(width: 8),
                             const BookSourceSwitcherChip(),
+                            ..._discoveryActions(),
                             const SizedBox(width: 8),
                             const HomeThemeButton(),
                             const SizedBox(width: 8),
@@ -520,12 +527,12 @@ class _HomePageState extends ConsumerState<HomePage> {
                   else ...[
                     if (AppStyleTokens.of(context).isClassic)
                       HomeHero(
+                        key: ValueKey(usingDefaultBookSource),
                         onSearch: _openSearch,
                         onCategory: _openCategory,
-                        cueLoader:
-                            PluginManager.instance.sourceSeparationEnabled
-                            ? null
-                            : widget.cueLoader,
+                        cueLoader: usingDefaultBookSource
+                            ? widget.cueLoader
+                            : null,
                       )
                     else
                       HomeMasthead(
@@ -540,18 +547,16 @@ class _HomePageState extends ConsumerState<HomePage> {
                       builder: (context, _) {
                         final hasActivePlugin =
                             LegadoSourceStore.instance.activeSource == null &&
-                            PluginManager.instance.effectiveActivePlugin !=
-                                null;
-                        // When PluginSourceHomeBody is active on mobile, it
-                        // places BookSourceSwitcherChip in one slim row right
-                        // beneath the v1.0.207 HomeTabBar. Keep the chip here
-                        // for unavailable/Legado/legacy states.
+                            PluginManager.instance.activePlugin != null;
                         if (hasActivePlugin) return const SizedBox.shrink();
-                        return const Padding(
-                          padding: EdgeInsets.fromLTRB(16, 0, 16, 4),
-                          child: Align(
-                            alignment: Alignment.centerLeft,
-                            child: BookSourceSwitcherChip(),
+                        return Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+                          child: Wrap(
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              const BookSourceSwitcherChip(),
+                              ..._discoveryActions(),
+                            ],
                           ),
                         );
                       },
@@ -562,9 +567,7 @@ class _HomePageState extends ConsumerState<HomePage> {
                         LegadoSourceStore.instance,
                       ]),
                       builder: (context, _) {
-                        if (PluginManager.instance.sourceSeparationEnabled ||
-                            PluginManager.instance.activePlugin != null ||
-                            LegadoSourceStore.instance.activeSource != null) {
+                        if (!usingDefaultBookSource) {
                           return const SizedBox.shrink();
                         }
                         return ValueListenableBuilder<double>(
@@ -594,7 +597,7 @@ class _HomePageState extends ConsumerState<HomePage> {
                           return LegadoSourceHomeBody(source: activeLegado);
                         }
                         final effectivePlugin =
-                            PluginManager.instance.effectiveActivePlugin;
+                            PluginManager.instance.activePlugin;
                         if (effectivePlugin != null) {
                           final hasToolbar =
                               !(isWindowsDesktop &&
@@ -602,12 +605,6 @@ class _HomePageState extends ConsumerState<HomePage> {
                           return PluginSourceHomeBody(
                             plugin: effectivePlugin,
                             hasHomeToolbar: hasToolbar,
-                          );
-                        }
-                        if (PluginManager.instance.sourceSeparationEnabled) {
-                          return const PluginSourceUnavailableView(
-                            featureLabel: '书城首页',
-                            reserveBottomDockClearance: true,
                           );
                         }
                         return LayoutBuilder(
@@ -1087,6 +1084,20 @@ class _HomePageState extends ConsumerState<HomePage> {
   SliverToBoxAdapter _bottomSpacer(BuildContext context) =>
       SliverToBoxAdapter(child: SizedBox(height: homeBottomClearance(context)));
 
+  List<Widget> _discoveryActions() => [
+    if (usingDefaultBookSource) ...[
+      TextButton(onPressed: _openRanks, child: const Text('榜单')),
+      if (DramaFeaturePreferences.instance.enabled.value)
+        TextButton(
+          onPressed: () => Navigator.push<void>(
+            context,
+            MaterialPageRoute(builder: (_) => const DramaDiscoverPage()),
+          ),
+          child: const Text('短剧题材发现'),
+        ),
+    ],
+  ];
+
   void _openSearch() {
     unawaited(openBookSourceSearch(context));
   }
@@ -1108,34 +1119,12 @@ class _HomePageState extends ConsumerState<HomePage> {
       );
       return;
     }
-    final active = PluginManager.instance.effectiveActivePlugin;
+    final active = PluginManager.instance.activePlugin;
     if (active != null) {
       Navigator.push(
         context,
         MaterialPageRoute(
           builder: (_) => PluginSourceCategoryPage(plugin: active),
-        ),
-      );
-      return;
-    }
-    if (PluginManager.instance.sourceSeparationEnabled) {
-      Navigator.push(
-        context,
-        MaterialPageRoute<void>(
-          builder: (routeCtx) => Scaffold(
-            appBar: AppBar(title: const Text('分类')),
-            body: PluginSourceUnavailableView(
-              featureLabel: '分类',
-              onRecovered: (plugin) {
-                Navigator.pushReplacement<void, void>(
-                  routeCtx,
-                  MaterialPageRoute<void>(
-                    builder: (_) => PluginSourceCategoryPage(plugin: plugin),
-                  ),
-                );
-              },
-            ),
-          ),
         ),
       );
       return;
@@ -1165,33 +1154,11 @@ class _HomePageState extends ConsumerState<HomePage> {
       );
       return;
     }
-    final active = PluginManager.instance.effectiveActivePlugin;
+    final active = PluginManager.instance.activePlugin;
     if (active != null) {
       Navigator.push(
         context,
         MaterialPageRoute(builder: (_) => PluginSourceRankPage(plugin: active)),
-      );
-      return;
-    }
-    if (PluginManager.instance.sourceSeparationEnabled) {
-      Navigator.push(
-        context,
-        MaterialPageRoute<void>(
-          builder: (routeCtx) => Scaffold(
-            appBar: AppBar(title: const Text('榜单')),
-            body: PluginSourceUnavailableView(
-              featureLabel: '榜单',
-              onRecovered: (plugin) {
-                Navigator.pushReplacement<void, void>(
-                  routeCtx,
-                  MaterialPageRoute<void>(
-                    builder: (_) => PluginSourceRankPage(plugin: plugin),
-                  ),
-                );
-              },
-            ),
-          ),
-        ),
       );
       return;
     }

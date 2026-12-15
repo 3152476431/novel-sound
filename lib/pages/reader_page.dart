@@ -494,6 +494,7 @@ class _ReaderPageState extends State<ReaderPage>
     _followPoll.sync();
     _lastEinkRefreshChapterId = _chapters.isEmpty ? null : _chapter.itemId;
     EinkRefreshService.instance.flashRequest.addListener(_onEinkFlashRequest);
+    einkModeNotifier.addListener(_onEinkModeChanged);
     _scrollController.addListener(_onScroll);
     _bookmarkStore.changes.addListener(_refreshPageBookmarks);
     unawaited(_refreshPageBookmarks());
@@ -566,6 +567,7 @@ class _ReaderPageState extends State<ReaderPage>
       }
       _syncSystemBars();
       _syncVolumeKeyEnabled();
+      _syncEinkRefreshMode();
     }
     _syncDesktopShell();
   }
@@ -662,7 +664,9 @@ class _ReaderPageState extends State<ReaderPage>
     EinkRefreshService.instance.flashRequest.removeListener(
       _onEinkFlashRequest,
     );
+    einkModeNotifier.removeListener(_onEinkModeChanged);
     _einkFlashTimer?.cancel();
+    _releaseEinkRefreshMode();
     _scrollController.dispose();
     super.dispose();
   }
@@ -728,12 +732,18 @@ class _ReaderPageState extends State<ReaderPage>
     // 无关），故此处无需重挂监听；仅同步一次状态即可。
     _followPoll.sync();
     _syncVolumeKeyEnabled();
+    _syncEinkRefreshMode();
+  }
+
+  void _onEinkModeChanged() {
+    if (!mounted) return;
+    _syncEinkRefreshMode();
   }
 
   /// 软件白闪：盖一张全屏白帧 150ms 再撤掉。白帧本身就是一次可见闪烁，
   /// 墨水屏上这正是全刷的观感；连续请求进来时重计时，不叠加多闪。
   void _onEinkFlashRequest() {
-    if (!mounted) return;
+    if (!mounted || !_einkEpdActive || !einkModeNotifier.value) return;
     _einkFlashTimer?.cancel();
     if (!_einkFlashVisible) setState(() => _einkFlashVisible = true);
     _einkFlashTimer = Timer(const Duration(milliseconds: 150), () {

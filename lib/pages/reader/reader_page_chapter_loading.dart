@@ -484,10 +484,9 @@ extension _ReaderPageChapterLoading on _ReaderPageState {
       });
       // 墨水屏切章刷一次：弹窗/翻页之外的残影来源。首章打开不闪
       // （_lastEinkRefreshChapterId 在 initState 已记为首章）。
-      if (einkModeNotifier.value &&
-          _lastEinkRefreshChapterId != chapter.itemId) {
+      if (_einkEpdActive && _lastEinkRefreshChapterId != chapter.itemId) {
         _lastEinkRefreshChapterId = chapter.itemId;
-        unawaited(EinkRefreshService.instance.requestRefresh());
+        _refreshEinkContent();
       }
       if (replacement.error != null) {
         _showMessage('本章替换失败，已显示原文：${replacement.error}');
@@ -540,7 +539,9 @@ extension _ReaderPageChapterLoading on _ReaderPageState {
 
   bool get _usesChapterDiskCache =>
       !ImportedBookStore.isLocalBookId(widget.bookId) &&
-      (!widget.localOnly || widget.bookId.startsWith('shuqi:'));
+      (!widget.localOnly ||
+          widget.chapterCache != null ||
+          widget.bookId.startsWith('shuqi:'));
 
   ChapterIllustrationScope? _illustrationScopeFor(Chapter chapter) {
     final cache = _diskCache;
@@ -645,16 +646,16 @@ extension _ReaderPageChapterLoading on _ReaderPageState {
           ImportedBookStore.isLocalBookId(widget.bookId)) {
         throw const ApiException('此来源的章节未缓存，请从书籍详情重新打开');
       }
-      if (PluginManager.instance.sourceSeparationEnabled) {
+      if (!_usesCore) {
         final plugin = PluginManager.instance.resolvePluginForItemSource(
           _shelfEntry.source,
         );
         if (plugin == null || !plugin.supportsContent) {
-          throw const ApiException('默认官方书源插件未启用或已卸载，请先启用或恢复默认官方插件');
+          throw const ApiException('原书源不可用或不支持正文，请检查插件');
         }
         final res = await PluginManager.instance.content(
           plugin,
-          widget.bookId,
+          _shelfEntry.id,
           chapter.itemId,
         );
         content = ChapterContent.fromPlainText(
@@ -729,7 +730,9 @@ extension _ReaderPageChapterLoading on _ReaderPageState {
       final loader = widget.chapterLoader;
       final ChapterContent fetched;
       if (loader == null) {
-        fetched = await ApiClient.instance.chapterContent(chapter.itemId);
+        fetched = _usesCore
+            ? await ApiClient.instance.chapterContent(chapter.itemId)
+            : ChapterContent.fromCacheText(await _fetchChapter(chapter));
       } else {
         final loadedText = await loader(chapter);
         fetched = ChapterContent.isStructuredCache(loadedText)

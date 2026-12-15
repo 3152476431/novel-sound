@@ -1619,10 +1619,7 @@ void main() {
                 '完结',
               ],
               selectedIndex: 0,
-              // 卡片行在 2.0× 下会撑破 railHeight 的既有公式（本次改动未
-              // 触碰 _RankCard，溢出 0.4dp 属既有问题），这里留空以隔离
-              // 标签行的对齐断言。
-              books: const [],
+              books: [_book(1)],
               loading: false,
               onSelect: (_) {},
               onOpen: (_) {},
