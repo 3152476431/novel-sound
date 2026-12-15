@@ -1,3 +1,4 @@
+import 'package:flutter_lucide/flutter_lucide.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../pages/legado_book_pages.dart';
@@ -5,8 +6,11 @@ import '../pages/legado_source_manager_page.dart';
 import '../pages/plugin_manager_page.dart';
 import '../services/legado_source_store.dart';
 import '../services/plugin_manager.dart';
+import 'home/home_design.dart';
+import 'home/home_hero.dart';
 
-/// Compact first-class book source switcher chip for the home top bar.
+/// Compact first-class book source switcher capsule for the home top bar.
+/// Matches the top-right category capsule geometry and palette in [HomeHero].
 class BookSourceSwitcherChip extends StatelessWidget {
   const BookSourceSwitcherChip({super.key});
 
@@ -20,70 +24,60 @@ class BookSourceSwitcherChip extends StatelessWidget {
       builder: (context, _) {
         final activeLegado = LegadoSourceStore.instance.activeSource;
         final activePlugin = PluginManager.instance.activePlugin;
-        final cs = Theme.of(context).colorScheme;
+        final palette = HomePalette.of(context);
+        final minimal = palette.isMinimal;
+        final height = minimal ? 44.0 : HomeHero.searchBarHeight;
+        final radius = minimal ? 16.0 : HomeHero.searchBarRadius;
+        final border = minimal
+            ? Border.all(color: palette.line, width: 0.6)
+            : null;
 
         final isLegado = activeLegado != null;
         final isPlugin = !isLegado && activePlugin != null;
         final label =
             activeLegado?.bookSourceName ?? activePlugin?.name ?? '默认书源';
-        final bgColor = isLegado
-            ? cs.secondaryContainer
-            : isPlugin
-            ? cs.primaryContainer
-            : cs.surfaceContainerHighest.withValues(alpha: 0.72);
-        final fgColor = isLegado
-            ? cs.onSecondaryContainer
-            : isPlugin
-            ? cs.onPrimaryContainer
-            : cs.onSurfaceVariant;
+        final icon = isLegado
+            ? LucideIcons.code_xml
+            : (isPlugin
+                  ? (activePlugin.isOfficial
+                        ? LucideIcons.badge_check
+                        : LucideIcons.layers)
+                  : LucideIcons.book_open);
 
-        return Material(
-          color: bgColor,
-          borderRadius: BorderRadius.circular(16),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(16),
-            onTap: () => showBookSourceSwitcherSheet(context),
-            child: Container(
-              constraints: const BoxConstraints(maxWidth: 230, minHeight: 36),
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    isLegado
-                        ? Icons.code
-                        : (isPlugin
-                              ? (activePlugin.isOfficial
-                                    ? Icons.verified_outlined
-                                    : Icons.extension_outlined)
-                              : Icons.menu_book_outlined),
-                    size: 14,
-                    color: fgColor,
-                  ),
-                  const SizedBox(width: 4),
-                  Flexible(
-                    child: Text(
-                      label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                        color: fgColor,
-                        fontWeight: FontWeight.w600,
-                      ),
+        return GestureDetector(
+          key: const Key('home_source_switcher_button'),
+          behavior: HitTestBehavior.opaque,
+          onTap: () => showBookSourceSwitcherSheet(context),
+          child: Container(
+            height: height,
+            padding: EdgeInsets.symmetric(horizontal: minimal ? 12 : 10),
+            decoration: BoxDecoration(
+              color: palette.searchBar,
+              borderRadius: BorderRadius.circular(radius),
+              border: border,
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  icon,
+                  size: minimal ? 16 : 15,
+                  color: minimal ? palette.muted : palette.ink,
+                ),
+                const SizedBox(width: 5),
+                Flexible(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: minimal ? FontWeight.w500 : null,
+                      color: palette.ink,
                     ),
                   ),
-                  if (isPlugin || isLegado) ...[
-                    const SizedBox(width: 8),
-                    Text(
-                      '切换',
-                      style: Theme.of(
-                        context,
-                      ).textTheme.labelMedium?.copyWith(color: fgColor),
-                    ),
-                  ],
-                  Icon(Icons.keyboard_arrow_down, size: 15, color: fgColor),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
         );

@@ -46,7 +46,7 @@ void main() {
     child: const MaterialApp(home: HomePage()),
   );
 
-  testWidgets('fresh install loads native home and discovery without plugins', (
+  testWidgets('fresh install loads native home without top discovery links', (
     tester,
   ) async {
     final spy = _SpyHomeNotifier();
@@ -55,7 +55,13 @@ void main() {
     expect(manager.plugins, isEmpty);
     expect(spy.loadCalls, 1);
     expect(find.byType(HomeTabBar), findsOneWidget);
-    expect(find.text('短剧题材发现'), findsOneWidget);
+    expect(
+      find.byKey(const Key('home_source_switcher_button')),
+      findsOneWidget,
+    );
+    expect(find.text('默认书源'), findsOneWidget);
+    expect(find.text('榜单'), findsNothing);
+    expect(find.text('短剧题材发现'), findsNothing);
   });
 
   testWidgets('Legado suppresses native load until switching back', (

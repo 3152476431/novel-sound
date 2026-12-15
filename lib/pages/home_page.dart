@@ -24,7 +24,6 @@ import '../services/legado_source_store.dart';
 import '../services/library_store.dart';
 import '../services/plugin_manager.dart';
 import '../widgets/book_source_switcher.dart';
-import 'plugin_discover_page.dart';
 import 'legado_book_pages.dart';
 import 'plugin_source_pages.dart';
 import '../widgets/home/classic_home_feed_states.dart';
@@ -461,6 +460,16 @@ class _HomePageState extends ConsumerState<HomePage> {
                         padding: const EdgeInsets.only(right: homeGutter),
                         child: Row(
                           children: [
+                            Padding(
+                              padding: const EdgeInsets.only(left: homeGutter),
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                  maxWidth: 160,
+                                ),
+                                child: const BookSourceSwitcherChip(),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
                             Expanded(
                               child: ListenableBuilder(
                                 listenable: Listenable.merge([
@@ -485,9 +494,6 @@ class _HomePageState extends ConsumerState<HomePage> {
                                 },
                               ),
                             ),
-                            const SizedBox(width: 8),
-                            const BookSourceSwitcherChip(),
-                            ..._discoveryActions(),
                             const SizedBox(width: 8),
                             const HomeThemeButton(),
                             const SizedBox(width: 8),
@@ -528,6 +534,7 @@ class _HomePageState extends ConsumerState<HomePage> {
                     if (AppStyleTokens.of(context).isClassic)
                       HomeHero(
                         key: ValueKey(usingDefaultBookSource),
+                        leading: const BookSourceSwitcherChip(),
                         onSearch: _openSearch,
                         onCategory: _openCategory,
                         cueLoader: usingDefaultBookSource
@@ -536,19 +543,10 @@ class _HomePageState extends ConsumerState<HomePage> {
                       )
                     else
                       HomeMasthead(
+                        leading: const BookSourceSwitcherChip(),
                         onSearch: _openSearch,
                         onCategory: _openCategory,
                       ),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
-                      child: Wrap(
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          const BookSourceSwitcherChip(),
-                          ..._discoveryActions(),
-                        ],
-                      ),
-                    ),
                     ListenableBuilder(
                       listenable: Listenable.merge([
                         PluginManager.instance,
@@ -587,11 +585,12 @@ class _HomePageState extends ConsumerState<HomePage> {
                         final effectivePlugin =
                             PluginManager.instance.activePlugin;
                         if (effectivePlugin != null) {
+                          final hasToolbar =
+                              !(isWindowsDesktop &&
+                                  DesktopShellScope.hasFrameOf(context));
                           return PluginSourceHomeBody(
                             plugin: effectivePlugin,
-                            hasHomeToolbar:
-                                !(isWindowsDesktop &&
-                                    DesktopShellScope.hasFrameOf(context)),
+                            hasHomeToolbar: hasToolbar,
                           );
                         }
                         return LayoutBuilder(
@@ -1070,20 +1069,6 @@ class _HomePageState extends ConsumerState<HomePage> {
 
   SliverToBoxAdapter _bottomSpacer(BuildContext context) =>
       SliverToBoxAdapter(child: SizedBox(height: homeBottomClearance(context)));
-
-  List<Widget> _discoveryActions() => [
-    if (usingDefaultBookSource) ...[
-      TextButton(onPressed: _openRanks, child: const Text('榜单')),
-      if (DramaFeaturePreferences.instance.enabled.value)
-        TextButton(
-          onPressed: () => Navigator.push<void>(
-            context,
-            MaterialPageRoute(builder: (_) => const DramaDiscoverPage()),
-          ),
-          child: const Text('短剧题材发现'),
-        ),
-    ],
-  ];
 
   void _openSearch() {
     unawaited(openBookSourceSearch(context));
