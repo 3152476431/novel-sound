@@ -188,16 +188,13 @@ extension _ReaderPageProgress on _ReaderPageState {
       _captureScrollProgress(updateTextOffset: !_settingsPreviewActive);
       return;
     }
-    // 墨水屏滚动模式：按滚动距离累积，每滚够约 3 屏刷一次。
-    if (einkModeNotifier.value && _scrollController.hasClients) {
-      final offset = _scrollController.offset;
-      _einkScrollDistance += (offset - _einkLastScrollOffset).abs();
-      _einkLastScrollOffset = offset;
-      final viewport = _scrollController.position.viewportDimension;
-      if (viewport > 0 && _einkScrollDistance >= viewport * 3) {
-        _einkScrollDistance = 0;
-        unawaited(EinkRefreshService.instance.requestRefresh());
-      }
+    if (_einkEpdActive && _scrollController.hasClients) {
+      final position = _scrollController.position;
+      _recordEinkScroll(
+        (position.pixels - _einkLastScrollOffset).abs(),
+        position.viewportDimension,
+      );
+      _einkLastScrollOffset = position.pixels;
     }
     _captureScrollProgress(updateTextOffset: true);
     unawaited(_maybeAiPrefetch());
@@ -299,26 +296,109 @@ extension _ReaderPageProgress on _ReaderPageState {
     _recordEinkPageTurn();
   }
 
+  bool get _einkTheme =>
+      einkModeNotifier.value ||
+      _preferences.themePreset == ReaderThemePreset.eink;
+
+  bool get _einkEpdActive =>
+      _preferencesReady && _routeCurrent && _deviceActive && _einkTheme;
+
+  EinkRefreshMode get _effectiveEinkRefreshMode {
+    final caps = EinkRefreshService.instance.cachedCapabilities;
+    if (caps == null) return EinkRefreshMode.system;
+    return caps.resolveEffectiveMode(_preferences.einkRefreshMode);
+  }
+
+  void _syncEinkRefreshMode() {
+    if (!_einkEpdActive) {
+      _releaseEinkRefreshMode();
+      return;
+    }
+    final desired = _preferences.einkRefreshMode;
+    if (_requestedEinkRefreshMode == desired) return;
+    _requestedEinkRefreshMode = desired;
+    _einkScrollSettleTimer?.cancel();
+    _einkScrollDistance = 0;
+    _einkLastScrollOffset = _scrollController.hasClients
+        ? _scrollController.offset
+        : 0;
+    unawaited(EinkRefreshService.instance.setMode(desired));
+  }
+
+  void _releaseEinkRefreshMode() {
+    _einkScrollSettleTimer?.cancel();
+    if (_requestedEinkRefreshMode == null) return;
+    _requestedEinkRefreshMode = null;
+    unawaited(EinkRefreshService.instance.restore());
+  }
+
+  void _recordEinkScroll(double delta, double viewport) {
+    final mode = _effectiveEinkRefreshMode;
+    if (mode != EinkRefreshMode.full) {
+      if (mode == EinkRefreshMode.system && !einkModeNotifier.value) return;
+      _einkScrollDistance += delta;
+      if (viewport <= 0 || _einkScrollDistance < viewport * 3) return;
+      if (mode == EinkRefreshMode.system) {
+        _einkScrollDistance = 0;
+        unawaited(EinkRefreshService.instance.requestRefresh());
+        return;
+      }
+    }
+    _einkScrollSettleTimer?.cancel();
+    _einkScrollSettleTimer = Timer(const Duration(milliseconds: 300), () {
+      if (!mounted || !_einkEpdActive || _paged) return;
+      _einkScrollDistance = 0;
+      unawaited(EinkRefreshService.instance.refreshIfSupported());
+    });
+  }
+
+  void _refreshEinkContent() {
+    if (_effectiveEinkRefreshMode == EinkRefreshMode.system) {
+      if (einkModeNotifier.value) {
+        unawaited(EinkRefreshService.instance.requestRefresh());
+      }
+      return;
+    }
+    _einkScrollSettleTimer?.cancel();
+    if (_einkRefreshScheduled) return;
+    _einkRefreshScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _einkRefreshScheduled = false;
+      if (!mounted || !_einkEpdActive) return;
+      unawaited(EinkRefreshService.instance.refreshIfSupported());
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
   /// 墨水屏：弹窗/菜单关闭后刷一次，清掉弹窗残影。非墨水屏不做事。
   ///
   /// 只走厂商全刷接口，绝不走软件白闪回退：关闭弹窗并不改变正文，盖白帧会
-  /// 把正文整页闪没（#172）。非海信设备留给下一次真正的内容变化（切章、
+  /// 把正文整页闪没（#172）。无厂商接口设备留给下一次真正的内容变化（切章、
   /// 翻页、滚够三屏）去清残影。
   void _maybeEinkRefresh() {
-    if (!einkModeNotifier.value) return;
+    if (!_einkTheme || !_deviceActive) return;
     unawaited(EinkRefreshService.instance.refreshIfSupported());
   }
 
-  /// 墨水屏整屏刷新：翻够 [_preferences.einkRefreshInterval] 页触发一次海信 EPD
-  /// 全刷压残影。全局墨水屏未开或间隔为 0 时直接跳过，计数不累加。
+  /// 墨水屏翻页刷新调度：
+  /// - 全刷清残影：每翻一页立即触发一次厂商硬件全刷；
+  /// - 快刷：保持厂商快刷，翻够 N 页（若 N > 0）插一次硬件全刷压残影；
+  /// - 跟随系统：沿用原有行为（全局墨水屏下翻够 N 页触发全刷/软件白闪）。
   void _recordEinkPageTurn() {
-    if (!einkModeNotifier.value) return;
+    if (!_einkEpdActive) return;
+    final mode = _effectiveEinkRefreshMode;
+    if (mode == EinkRefreshMode.full) {
+      _einkPageCounter = 0;
+      _refreshEinkContent();
+      return;
+    }
+    if (mode == EinkRefreshMode.system && !einkModeNotifier.value) return;
     final interval = _preferences.einkRefreshInterval;
     if (interval <= 0) return;
     _einkPageCounter++;
     if (_einkPageCounter >= interval) {
       _einkPageCounter = 0;
-      unawaited(EinkRefreshService.instance.requestRefresh());
+      _refreshEinkContent();
     }
   }
 
@@ -733,7 +813,6 @@ extension _ReaderPageProgress on _ReaderPageState {
         _closeSelectionBar(clearSelection: true);
         _clearLocationHighlight();
       }
-      _recordEinkPageTurn();
       if (!_scrollController.hasClients) return;
       final position = _scrollController.position;
       const boundaryTolerance = 2.0;
@@ -756,6 +835,9 @@ extension _ReaderPageProgress on _ReaderPageState {
         return;
       }
 
+      if (_effectiveEinkRefreshMode != EinkRefreshMode.full) {
+        _recordEinkPageTurn();
+      }
       final delta =
           position.viewportDimension * 0.86 * direction * (vertical ? -1 : 1);
       final target = (position.pixels + delta).clamp(
