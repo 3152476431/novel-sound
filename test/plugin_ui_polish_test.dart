@@ -7,6 +7,7 @@ import 'package:fqapp/pages/plugin_novel_pages.dart';
 import 'package:fqapp/pages/plugin_source_pages.dart';
 import 'package:fqapp/services/plugin_manager.dart';
 import 'package:fqapp/services/plugin_media_router.dart';
+import 'package:fqapp/widgets/home/classic_home_rank_rail.dart';
 import 'package:fqapp/widgets/home/home_media_card.dart';
 
 void main() {
@@ -46,6 +47,84 @@ void main() {
   });
 
   testWidgets(
+    'recommendation shows TOP before the grid and ignores late board results',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(407, 904));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final channels = <String>[];
+      final boards = <String>[];
+      final delayed = Completer<List<PluginRankItem>>();
+      PluginRankItem entry(String id) => PluginRankItem(
+        rank: 1,
+        bookId: id,
+        title: '榜首作品-$id',
+        author: '作者',
+        score: '128万热度',
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: PluginSourceHomeBody(
+              plugin: officialPlugin,
+              hasHomeToolbar: true,
+              leadingAction: const Text('书源切换入口'),
+              loader: (_, channel) async {
+                channels.add(channel);
+                return [example];
+              },
+              rankingsLoader: (_, board) async {
+                boards.add(board);
+                if (board == 'completed') return delayed.future;
+                return [entry(board)];
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(channels, ['recommend']);
+      expect(find.byType(ClassicHomeRankRail), findsOneWidget);
+      expect(find.text('书源切换入口'), findsNothing);
+      expect(find.text('更多'), findsOneWidget);
+      expect(find.text('128万热度'), findsOneWidget);
+      for (final label in ['推荐榜', '完本榜', '巅峰榜', '口碑榜']) {
+        expect(find.text(label), findsOneWidget);
+      }
+      final positions = [
+        '推荐',
+        '排行榜',
+        'TOP 1',
+        '为你推荐',
+        example.title,
+      ].map((label) => tester.getTopLeft(find.text(label)).dy).toList();
+      expect(positions, orderedEquals([...positions]..sort()));
+
+      await tester.tap(find.text('完本榜'));
+      await tester.pump();
+      await tester.tap(find.text('推荐榜'));
+      delayed.complete([entry('completed')]);
+      await tester.pumpAndSettle();
+      expect(find.text('榜首作品-default'), findsOneWidget);
+      expect(find.text('榜首作品-completed'), findsNothing);
+      await tester.tap(find.text('巅峰榜'));
+      await tester.pumpAndSettle();
+      expect(find.text('榜首作品-peak'), findsOneWidget);
+
+      await tester.tap(find.text('小说'));
+      await tester.pumpAndSettle();
+      expect(find.byType(ClassicHomeRankRail), findsNothing);
+      expect(find.text('为你推荐'), findsNothing);
+      expect(find.text('书源切换入口'), findsOneWidget);
+      await tester.tap(find.text('推荐'));
+      await tester.pumpAndSettle();
+      expect(find.text('榜首作品-peak'), findsOneWidget);
+      expect(boards, ['default', 'completed', 'peak']);
+      expect(channels, ['recommend', 'novel', 'recommend']);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
     'compact home keeps the first title and ranking above the dock after retry',
     (tester) async {
       await tester.binding.setSurfaceSize(const Size(320, 640));
@@ -59,6 +138,7 @@ void main() {
               child: PluginSourceHomeBody(
                 plugin: officialPlugin,
                 hasHomeToolbar: true,
+                rankingsLoader: (_, _) async => const [],
                 loader: (plugin, channel) async {
                   if (++attempts == 1) throw StateError('UPSTREAM_ERROR');
                   return [example];
@@ -74,6 +154,8 @@ void main() {
       await tester.tap(find.text('重试'));
       await tester.pumpAndSettle();
       expect(find.text('榜单').hitTestable(), findsOneWidget);
+      expect(find.text('为你推荐'), findsOneWidget);
+      expect(find.byType(ClassicHomeRankRail), findsNothing);
       expect(find.text('搜索'), findsNothing);
       expect(find.text('分类'), findsNothing);
       expect(
@@ -223,6 +305,7 @@ void main() {
           home: Scaffold(
             body: PluginSourceHomeBody(
               plugin: officialPlugin,
+              rankingsLoader: (_, _) async => const [],
               loader: (_, _) async => const [
                 PluginDiscoverItem(
                   bookId: 'b1',

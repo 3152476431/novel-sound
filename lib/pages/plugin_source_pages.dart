@@ -10,6 +10,7 @@ import '../services/plugin_manager.dart';
 import '../services/plugin_media_router.dart';
 import '../widgets/book_source_error.dart';
 import '../widgets/book_source_switcher.dart';
+import '../widgets/home/classic_home_rank_rail.dart';
 import '../widgets/home/home_archive.dart';
 import '../widgets/home/home_design.dart';
 import '../widgets/home/home_media_card.dart';
@@ -108,7 +109,9 @@ class PluginMediaChannel {
 
   bool isSupportedBy(InstalledPlugin plugin) {
     return switch (id) {
+      'recommend' => plugin.hasCapability('home'),
       'novel' => plugin.supportsHome || plugin.supportsNovelFullChain,
+      'short_story' => plugin.hasCapability('short_story'),
       'audio' => plugin.supportsAudio,
       'drama' => plugin.supportsDrama || plugin.supportsDiscover,
       'motion_comic' => plugin.supportsMotionComic,
@@ -119,8 +122,12 @@ class PluginMediaChannel {
 }
 
 const List<PluginMediaChannel> kPluginMediaChannels = [
+  PluginMediaChannel(
+    id: 'recommend',
+    label: '推荐',
+    icon: Icons.auto_awesome_outlined,
+  ),
   PluginMediaChannel(id: 'novel', label: '小说', icon: Icons.menu_book_outlined),
-  PluginMediaChannel(id: 'audio', label: '听书', icon: Icons.headphones_outlined),
   PluginMediaChannel(
     id: 'drama',
     label: '短剧',
@@ -136,6 +143,19 @@ const List<PluginMediaChannel> kPluginMediaChannels = [
     label: '漫画',
     icon: Icons.auto_stories_outlined,
   ),
+  PluginMediaChannel(id: 'audio', label: '听书', icon: Icons.headphones_outlined),
+  PluginMediaChannel(
+    id: 'short_story',
+    label: '短篇',
+    icon: Icons.article_outlined,
+  ),
+];
+
+const List<({String label, String rankId})> _kPluginHomeRankBoards = [
+  (label: '推荐榜', rankId: 'default'),
+  (label: '完本榜', rankId: 'completed'),
+  (label: '巅峰榜', rankId: 'peak'),
+  (label: '口碑榜', rankId: 'score'),
 ];
 
 /// Home feed body rendered when a first-class WASM plugin book source is active.
@@ -146,6 +166,7 @@ class PluginSourceHomeBody extends StatefulWidget {
     super.key,
     required this.plugin,
     this.loader,
+    this.rankingsLoader,
     this.initialChannelId,
     this.showChannelStrip = true,
     this.hasHomeToolbar = false,
@@ -157,7 +178,7 @@ class PluginSourceHomeBody extends StatefulWidget {
   /// Optional initial channel (e.g. `'drama'` when hosted in the bottom Drama tab).
   final String? initialChannelId;
 
-  /// Whether to show the 5-channel selector strip at the top.
+  /// Whether to show the channel selector strip at the top.
   final bool showChannelStrip;
   final bool hasHomeToolbar;
 
@@ -172,6 +193,12 @@ class PluginSourceHomeBody extends StatefulWidget {
   )?
   loader;
 
+  final Future<List<PluginRankItem>> Function(
+    InstalledPlugin plugin,
+    String rankId,
+  )?
+  rankingsLoader;
+
   @override
   State<PluginSourceHomeBody> createState() => _PluginSourceHomeBodyState();
 }
@@ -181,12 +208,19 @@ class _PluginSourceHomeBodyState extends State<PluginSourceHomeBody> {
   static const String _diskCachePrefix = 'fq_plugin_home_cache_v1_';
 
   List<PluginDiscoverItem> _items = const [];
+  final _rankBoards = <int, List<PluginRankItem>>{};
   bool _loading = false;
+  int? _pendingBoard;
   Object? _error;
   int _channelIndex = 0;
+  int _rankBoardIndex = 0;
   int _loadSeq = 0;
+  int _rankLoadSeq = 0;
 
   PluginMediaChannel get _channel => kPluginMediaChannels[_channelIndex];
+
+  bool get _isRecommendation => _channel.id == 'recommend';
+  bool get _hasRankRail => _isRecommendation && widget.plugin.supportsRankings;
 
   String _cacheKey(InstalledPlugin plugin, String channelId) =>
       '${plugin.id}@${plugin.version}::$channelId';
@@ -260,8 +294,12 @@ class _PluginSourceHomeBodyState extends State<PluginSourceHomeBody> {
         oldWidget.plugin.version != widget.plugin.version ||
         oldWidget.initialChannelId != widget.initialChannelId) {
       _loadSeq++;
+      _rankLoadSeq++;
       _items = const [];
+      _rankBoards.clear();
+      _pendingBoard = null;
       _error = null;
+      _rankBoardIndex = 0;
       _channelIndex = _defaultChannelIndex(widget.plugin);
       if (_channel.isSupportedBy(widget.plugin) && widget.plugin.supportsHome) {
         _loadFromCacheOrFetch();
@@ -269,7 +307,45 @@ class _PluginSourceHomeBodyState extends State<PluginSourceHomeBody> {
     }
   }
 
+  Future<void> _loadRankBoard(int boardIndex, {bool force = false}) async {
+    final seq = ++_rankLoadSeq;
+    if (!force && _rankBoards.containsKey(boardIndex)) {
+      setState(() {
+        _rankBoardIndex = boardIndex;
+        _pendingBoard = null;
+      });
+      return;
+    }
+    final plugin = widget.plugin;
+    final board = _kPluginHomeRankBoards[boardIndex];
+    setState(() => _pendingBoard = boardIndex);
+    List<PluginRankItem> books;
+    try {
+      books = widget.rankingsLoader != null
+          ? await widget.rankingsLoader!(plugin, board.rankId)
+          : await PluginManager.instance.rankings(plugin, rankId: board.rankId);
+    } catch (_) {
+      books = const [];
+    }
+    if (!mounted || seq != _rankLoadSeq) return;
+    setState(() {
+      _pendingBoard = null;
+      if (books.isNotEmpty) {
+        _rankBoards[boardIndex] = books;
+        _rankBoardIndex = boardIndex;
+      }
+    });
+    if (books.isEmpty && _hasRankRail && _rankBoards.isNotEmpty) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('${board.label}暂时无法加载')));
+    }
+  }
+
   void _loadFromCacheOrFetch() {
+    if (_hasRankRail && _pendingBoard == null && _rankBoards.isEmpty) {
+      unawaited(_loadRankBoard(_rankBoardIndex));
+    }
     if (widget.loader == null) {
       final cached = _memoryFeedCache[_cacheKey(widget.plugin, _channel.id)];
       if (cached != null && cached.isNotEmpty) {
@@ -307,7 +383,7 @@ class _PluginSourceHomeBodyState extends State<PluginSourceHomeBody> {
     );
   }
 
-  Future<void> _selectChannel(int index) async {
+  void _selectChannel(int index) {
     if (_channelIndex == index) return;
     _loadSeq++;
     setState(() {
@@ -316,20 +392,16 @@ class _PluginSourceHomeBodyState extends State<PluginSourceHomeBody> {
       _error = null;
     });
     if (_channel.isSupportedBy(widget.plugin) && widget.plugin.supportsHome) {
-      final cached = widget.loader == null
-          ? _memoryFeedCache[_cacheKey(widget.plugin, _channel.id)]
-          : null;
-      if (cached != null && cached.isNotEmpty) {
-        setState(() {
-          _items = cached;
-          _loading = false;
-        });
-      } else if (widget.loader == null) {
-        await _loadWithDiskWarmup();
-      } else {
-        await _load();
-      }
+      _loadFromCacheOrFetch();
     }
+  }
+
+  Future<void> _refresh() async {
+    await Future.wait([
+      _load(silentIfNonEmpty: true),
+      if (_hasRankRail)
+        _loadRankBoard(_pendingBoard ?? _rankBoardIndex, force: true),
+    ]);
   }
 
   Future<void> _load({bool silentIfNonEmpty = false, int? seq}) async {
@@ -370,7 +442,7 @@ class _PluginSourceHomeBodyState extends State<PluginSourceHomeBody> {
   Widget _buildChannelStrip() {
     return HomeTabBar(
       selectedIndex: _channelIndex,
-      onSelect: (index) => unawaited(_selectChannel(index)),
+      onSelect: _selectChannel,
       categories: [
         for (final ch in kPluginMediaChannels) HomeCategory(ch.label),
       ],
@@ -378,6 +450,39 @@ class _PluginSourceHomeBodyState extends State<PluginSourceHomeBody> {
         for (final ch in kPluginMediaChannels)
           ValueKey('plugin_media_channel_${ch.id}'),
       ],
+    );
+  }
+
+  Widget _buildRankRail() {
+    final plugin = widget.plugin;
+    final selected = _pendingBoard ?? _rankBoardIndex;
+    final entries = _rankBoards[selected] ?? const <PluginRankItem>[];
+    return ClassicHomeRankRail(
+      title: '排行榜',
+      names: [for (final board in _kPluginHomeRankBoards) board.label],
+      selectedIndex: selected,
+      books: [
+        for (final entry in entries)
+          entry.toDiscoverItem().toMediaItem(source: plugin.id),
+      ],
+      loading: entries.isEmpty && _pendingBoard != null,
+      onSelect: (index) {
+        if (index != selected) unawaited(_loadRankBoard(index));
+      },
+      onOpen: (item) => openPluginMediaCard(
+        context,
+        plugin: plugin,
+        item: entries
+            .firstWhere((entry) => entry.bookId == item.id)
+            .toDiscoverItem(),
+        channelId: 'novel',
+      ),
+      onMore: () => Navigator.push(
+        context,
+        MaterialPageRoute<void>(
+          builder: (_) => PluginSourceRankPage(plugin: plugin),
+        ),
+      ),
     );
   }
 
@@ -406,7 +511,7 @@ class _PluginSourceHomeBodyState extends State<PluginSourceHomeBody> {
       content = BookSourceError(
         title: '${_channel.label}频道暂时无法打开',
         error: _error!,
-        onRetry: _load,
+        onRetry: _refresh,
         onSwitchSource: () => showBookSourceSwitcherSheet(context),
         bottomInset: homeBottomClearance(context),
       );
@@ -415,6 +520,8 @@ class _PluginSourceHomeBodyState extends State<PluginSourceHomeBody> {
       final tokens = AppStyleTokens.of(context);
       final classic = tokens.isClassic;
       final radius = classic ? 12.0 : tokens.coverRadius;
+      final showRankRail =
+          _hasRankRail && (_pendingBoard != null || _rankBoards.isNotEmpty);
       content = LayoutBuilder(
         builder: (context, constraints) {
           final gridWidth = (constraints.maxWidth - homeGutter * 2).clamp(
@@ -423,27 +530,39 @@ class _PluginSourceHomeBodyState extends State<PluginSourceHomeBody> {
           );
           final cardWidth = homeShelfCardWidth(context, gridWidth);
           return RefreshIndicator(
-            onRefresh: _load,
+            onRefresh: _refresh,
             child: CustomScrollView(
               physics: const AlwaysScrollableScrollPhysics(),
               slivers: [
-                SliverPadding(
-                  padding: widget.hasHomeToolbar
-                      ? const EdgeInsets.fromLTRB(homeGutter, 4, homeGutter, 6)
-                      : const EdgeInsets.fromLTRB(
-                          homeGutter,
-                          8,
-                          homeGutter,
-                          12,
-                        ),
-                  sliver: SliverToBoxAdapter(
-                    child: _PluginSourceBanner(
-                      plugin: widget.plugin,
-                      hasHomeToolbar: widget.hasHomeToolbar,
-                      leadingAction: widget.leadingAction,
+                if (showRankRail)
+                  SliverToBoxAdapter(child: _buildRankRail())
+                else
+                  SliverPadding(
+                    padding: widget.hasHomeToolbar
+                        ? const EdgeInsets.fromLTRB(
+                            homeGutter,
+                            4,
+                            homeGutter,
+                            6,
+                          )
+                        : const EdgeInsets.fromLTRB(
+                            homeGutter,
+                            8,
+                            homeGutter,
+                            12,
+                          ),
+                    sliver: SliverToBoxAdapter(
+                      child: _PluginSourceBanner(
+                        plugin: widget.plugin,
+                        hasHomeToolbar: widget.hasHomeToolbar,
+                        leadingAction: widget.leadingAction,
+                      ),
                     ),
                   ),
-                ),
+                if (_isRecommendation)
+                  const SliverToBoxAdapter(
+                    child: HomeSectionHeader(title: '为你推荐'),
+                  ),
                 if (_items.isEmpty)
                   const SliverFillRemaining(
                     hasScrollBody: false,
@@ -470,7 +589,9 @@ class _PluginSourceHomeBodyState extends State<PluginSourceHomeBody> {
                             context,
                             plugin: widget.plugin,
                             item: raw,
-                            channelId: _channel.id,
+                            channelId: _isRecommendation
+                                ? 'novel'
+                                : _channel.id,
                           ),
                         );
                       }, childCount: _items.length),
