@@ -79,6 +79,64 @@ part '../widgets/audio/audio_playback_scope.dart';
 part '../widgets/audio/audio_floating_capsule.dart';
 part '../services/reader_audio_bridge.dart';
 
+Future<void> showAudioDownloadSheet(
+  BuildContext context, {
+  required String bookId,
+  required String title,
+  required String cover,
+  required String toneId,
+  required List<Chapter> chapters,
+  required List<Chapter> readingOrder,
+  required int currentIndex,
+  ChapterCache? cache,
+}) async {
+  final chapterCache = cache ?? ChapterCacheStore.instance;
+  final book = CachedBook(
+    id: bookId,
+    title: title,
+    cover: cover,
+    chapters: chapters,
+  );
+  try {
+    await chapterCache.saveBook(book);
+  } on Exception catch (error, stack) {
+    AppLog.w(
+      'audio',
+      'event=download_catalogue_save_failed',
+      error: error,
+      stack: stack,
+    );
+  }
+  if (!context.mounted) return;
+  await showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    backgroundColor: Colors.transparent,
+    clipBehavior: Clip.antiAlias,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(
+        top: Radius.circular(HomeSheetFrame.radius),
+      ),
+    ),
+    builder: (context) => ChapterCacheSheet(
+      book: book,
+      currentIndex: currentIndex,
+      readingOrder: readingOrder,
+      cache: chapterCache,
+      loader: (chapter) => ApiClient.instance.contentText(chapter.itemId),
+      extraSection: AudioOfflineSection(
+        bookId: bookId,
+        title: title,
+        cover: cover,
+        toneId: toneId,
+        chapters: chapters,
+        readingOrder: readingOrder,
+      ),
+    ),
+  );
+}
+
 /// Foreground listening using the existing Android Media3 URL player.
 class AudioPage extends StatefulWidget {
   final String bookId;
@@ -1352,38 +1410,16 @@ class _AudioPageState extends State<AudioPage> {
   }
 
   /// Caches the book's chapters for offline listening/reading.
-  Future<void> _showDownload() async {
-    final cache = ChapterCacheStore.instance;
-    final book = CachedBook(
-      id: c._bookId,
-      title: c._title,
-      cover: c._cover,
-      chapters: c._sourceChapters,
-    );
-    try {
-      await cache.saveBook(book);
-    } on Exception {
-      // A cache index failure must not block the sheet.
-    }
-    if (!mounted) return;
-    await _showHomeStyleSheet<void>(
-      (context) => ChapterCacheSheet(
-        book: book,
-        currentIndex: c._index,
-        readingOrder: c._chapters,
-        cache: cache,
-        loader: (chapter) => ApiClient.instance.contentText(chapter.itemId),
-        extraSection: AudioOfflineSection(
-          bookId: c._bookId,
-          title: c._title,
-          cover: c._cover,
-          toneId: c._toneId,
-          chapters: c._sourceChapters,
-          readingOrder: c._chapters,
-        ),
-      ),
-    );
-  }
+  Future<void> _showDownload() => showAudioDownloadSheet(
+    context,
+    bookId: c._bookId,
+    title: c._title,
+    cover: c._cover,
+    toneId: c._toneId,
+    chapters: c._sourceChapters,
+    readingOrder: c._chapters,
+    currentIndex: c._index,
+  );
 
   /// Book reviews for the work being listened to.
   ///

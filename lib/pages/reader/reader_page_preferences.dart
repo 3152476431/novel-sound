@@ -260,13 +260,12 @@ extension _ReaderPagePreferences on _ReaderPageState {
     _syncDesktopShell();
     if (_controlsVisible) _loadReaderMenuData();
     _syncVolumeKeyEnabled();
+    _syncEinkRefreshMode();
     await _loadFont(preferences.fontPath);
     await _loadTitleFont(preferences.style.text('titleFont'));
-    _changeMenuSettings(_menuSettings);
-    if (mounted && _deviceActive) {
-      _syncSystemBars();
-      unawaited(_refreshDevice());
-    }
+    if (!mounted) return;
+    _applyDeviceSettings();
+    if (_deviceActive) unawaited(_refreshDevice());
   }
 
   Future<void> _refreshDevice() async {
@@ -574,6 +573,8 @@ extension _ReaderPagePreferences on _ReaderPageState {
     final fontChanged = preferences.fontPath != _preferences.fontPath;
     final intervalChanged =
         preferences.einkRefreshInterval != _preferences.einkRefreshInterval;
+    final refreshModeChanged =
+        preferences.einkRefreshMode != _preferences.einkRefreshMode;
     final joinChanged =
         preferences.scrollChapterMode != _preferences.scrollChapterMode;
     final autoReadModeChanged =
@@ -585,13 +586,14 @@ extension _ReaderPagePreferences on _ReaderPageState {
       if (_preferences.themePreset != ReaderThemePreset.dark) {
         _dayTheme = _preferences.themePreset;
       }
-      // 刷新间隔改变时清零计数，避免沿用旧阈值导致久不刷新或立刻刷新。
-      if (intervalChanged) _einkPageCounter = 0;
+      // 刷新间隔或刷新模式改变时清零计数，避免沿用旧阈值导致久不刷新或立刻刷新。
+      if (intervalChanged || refreshModeChanged) _einkPageCounter = 0;
     });
     _autoRead.secondsPerPage = _preferences.autoTurnSeconds;
     _syncDesktopShell();
     _syncSystemBars();
     _syncVolumeKeyEnabled();
+    _syncEinkRefreshMode();
     unawaited(
       _device.keepScreenOn(
         _autoRead.isActive ||
@@ -641,6 +643,11 @@ extension _ReaderPagePreferences on _ReaderPageState {
         systemBrightness: _deviceStatus.systemBrightness,
         onBrightness: _changeBrightness,
         onBrightnessEnd: () => unawaited(_savePreferences()),
+        autoRotate: _menuSettings.autoRotate,
+        onAutoRotateChanged: ReaderDevice.supportsOrientation
+            ? (enabled) =>
+                  _changeMenuSettings(_menuSettings.withAutoRotate(enabled))
+            : null,
         onFollowSystem: _followSystemBrightness,
         autoTurnActive: _autoRead.isActive,
         onRoute: _trackAutoReadPanelRoute,
