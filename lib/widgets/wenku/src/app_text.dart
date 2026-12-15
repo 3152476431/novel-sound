@@ -6,59 +6,36 @@ import '../../../services/app_locale_service.dart';
 String appText(BuildContext context, String value) =>
     AppLocaleService.instance.convert(value);
 
-class AppText extends StatelessWidget {
+class AppText extends Text {
   const AppText(
-    this.data, {
+    super.data, {
     super.key,
-    this.style,
-    this.strutStyle,
-    this.textAlign,
-    this.textDirection,
-    this.locale,
-    this.softWrap,
-    this.overflow,
-    this.textScaler,
-    this.maxLines,
-    this.semanticsLabel,
-    this.textWidthBasis,
-    this.textHeightBehavior,
-    this.selectionColor,
+    super.style,
+    super.strutStyle,
+    super.textAlign,
+    super.textDirection,
+    super.locale,
+    super.softWrap,
+    super.overflow,
+    super.textScaler,
+    super.maxLines,
+    super.semanticsLabel,
+    super.textWidthBasis,
+    super.textHeightBehavior,
+    super.selectionColor,
   });
 
-  final String data;
-  final TextStyle? style;
-  final StrutStyle? strutStyle;
-  final TextAlign? textAlign;
-  final TextDirection? textDirection;
-  final Locale? locale;
-  final bool? softWrap;
-  final TextOverflow? overflow;
-  final TextScaler? textScaler;
-  final int? maxLines;
-  final String? semanticsLabel;
-  final TextWidthBasis? textWidthBasis;
-  final TextHeightBehavior? textHeightBehavior;
-  final Color? selectionColor;
+  @override
+  String? get data {
+    final raw = super.data;
+    if (raw == null) return null;
+    return AppLocaleService.instance.convert(raw);
+  }
 
   @override
-  Widget build(BuildContext context) {
-    return Text(
-      appText(context, data),
-      style: style,
-      strutStyle: strutStyle,
-      textAlign: textAlign,
-      textDirection: textDirection,
-      locale: locale,
-      softWrap: softWrap,
-      overflow: overflow,
-      textScaler: textScaler,
-      maxLines: maxLines,
-      semanticsLabel: semanticsLabel == null
-          ? null
-          : appText(context, semanticsLabel!),
-      textWidthBasis: textWidthBasis,
-      textHeightBehavior: textHeightBehavior,
-      selectionColor: selectionColor,
-    );
+  String? get semanticsLabel {
+    final raw = super.semanticsLabel;
+    if (raw == null) return null;
+    return AppLocaleService.instance.convert(raw);
   }
 }

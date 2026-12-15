@@ -53,8 +53,16 @@ class AppLocaleService {
     AppLocalePreference.zhTW => AppLocalizations.traditionalChineseLocale,
     AppLocalePreference.enUS => const Locale('en', 'US'),
     AppLocalePreference.system =>
-      _resolvedSystemLocale ?? const Locale('zh', 'CN'),
+      _resolvedSystemLocale ?? _resolveDeviceLocale(_platformDeviceLocale),
   };
+
+  Locale? get _platformDeviceLocale {
+    try {
+      return WidgetsBinding.instance.platformDispatcher.locale;
+    } catch (_) {
+      return null;
+    }
+  }
 
   /// Whether Traditional Chinese UI rendering is currently active.
   bool get isTraditionalChinese =>
@@ -114,7 +122,7 @@ class AppLocaleService {
   }) async {
     preference.value = next;
     _loaded = true;
-    if (next == AppLocalePreference.zhTW && !ReaderChineseConverter.isLoaded) {
+    if (isTraditionalChinese && !ReaderChineseConverter.isLoaded) {
       unawaited(ensureDictionaryLoaded());
     }
     try {
@@ -124,18 +132,22 @@ class AppLocaleService {
       // Keep in-memory selection active even if storage is unavailable.
     }
     if (syncReaderConverter) {
-      await _syncReaderConverter(next);
+      await _syncReaderConverter();
     }
   }
 
-  Future<void> _syncReaderConverter(AppLocalePreference next) async {
+  Future<void> _syncReaderConverter() async {
     try {
       final currentMode = ReaderContentConfig.global.integer(
         'chineseConverterType',
       );
-      if (next == AppLocalePreference.zhTW && currentMode == 0) {
+      final targetLocale = effectiveLocale;
+      if (AppLocalizations.isTraditionalChineseLocale(targetLocale) &&
+          currentMode == 0) {
         await ReaderContentConfig.saveGlobal({'chineseConverterType': 2});
-      } else if (next == AppLocalePreference.zhCN && currentMode == 2) {
+      } else if (targetLocale.languageCode == 'zh' &&
+          !AppLocalizations.isTraditionalChineseLocale(targetLocale) &&
+          currentMode == 2) {
         await ReaderContentConfig.saveGlobal({'chineseConverterType': 0});
       }
     } catch (_) {
@@ -152,20 +164,24 @@ class AppLocaleService {
     AppLocalePreference.system => null,
   };
 
+  static Locale _resolveDeviceLocale(Locale? deviceLocale) {
+    if (deviceLocale != null &&
+        deviceLocale.languageCode.toLowerCase() == 'en') {
+      return const Locale('en', 'US');
+    }
+    if (AppLocalizations.isTraditionalChineseLocale(deviceLocale)) {
+      return AppLocalizations.traditionalChineseLocale;
+    }
+    return const Locale('zh', 'CN');
+  }
+
   /// Deterministic locale resolution for [MaterialApp.localeResolutionCallback].
   /// Any unsupported locale safely falls back to Simplified Chinese.
   static Locale resolveLocale(
     Locale? deviceLocale,
     Iterable<Locale> supportedLocales,
   ) {
-    final Locale resolved;
-    if (deviceLocale != null && deviceLocale.languageCode.toLowerCase() == 'en') {
-      resolved = const Locale('en', 'US');
-    } else if (AppLocalizations.isTraditionalChineseLocale(deviceLocale)) {
-      resolved = AppLocalizations.traditionalChineseLocale;
-    } else {
-      resolved = const Locale('zh', 'CN');
-    }
+    final resolved = _resolveDeviceLocale(deviceLocale);
     instance._resolvedSystemLocale = resolved;
     if (instance.preference.value == AppLocalePreference.system &&
         AppLocalizations.isTraditionalChineseLocale(resolved) &&

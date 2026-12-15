@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
@@ -104,44 +106,49 @@ class TraditionalChineseRenderConverter {
   }
 }
 
-/// Production [WidgetsFlutterBinding] that runs
-/// [TraditionalChineseRenderConverter] right after the widget build phase and
-/// before layout/paint so static and rebuilt UI renders in Traditional Chinese
-/// on the very first frame without flicker.
-class AppWidgetsFlutterBinding extends WidgetsFlutterBinding {
-  static bool _initialized = false;
+/// Root [PipelineOwner] that converts/restores [RenderParagraph] spans both
+/// before the initial layout pass and immediately after layout (to catch
+/// lazily-built [SliverList] / [LayoutBuilder] children before paint).
+final class _TraditionalChineseRootPipelineOwner extends PipelineOwner {
+  _TraditionalChineseRootPipelineOwner(this._syncRenderViews)
+    : super(onSemanticsUpdate: _onSemanticsUpdate);
 
-  static WidgetsBinding ensureInitialized() {
-    if (!_initialized) {
-      AppWidgetsFlutterBinding();
-      _initialized = true;
+  final bool Function() _syncRenderViews;
+
+  @override
+  void flushLayout() {
+    _syncRenderViews();
+    super.flushLayout();
+    if (_syncRenderViews()) {
+      super.flushLayout();
     }
-    return WidgetsBinding.instance;
+  }
+
+  static void _onSemanticsUpdate(ui.SemanticsUpdate _) {
+    assert(false);
+  }
+}
+
+/// Production [WidgetsFlutterBinding] that runs
+/// [TraditionalChineseRenderConverter] inside the layout phase before paint so
+/// static, rebuilt, and lazily-built UI renders in Traditional Chinese on the
+/// very first frame without flicker.
+class AppWidgetsFlutterBinding extends WidgetsFlutterBinding {
+  static WidgetsBinding ensureInitialized() {
+    try {
+      return WidgetsBinding.instance;
+    } catch (_) {
+      AppWidgetsFlutterBinding();
+      return WidgetsBinding.instance;
+    }
   }
 
   @override
-  void drawFrame() {
-    final converter = TraditionalChineseRenderConverter.instance;
-    final isTraditionalReady =
-        AppLocaleService.instance.isTraditionalChinese &&
-        ReaderChineseConverter.isLoaded;
-    final needsPreLayoutSync = isTraditionalReady || converter.hasConvertedAny;
-
-    if (needsPreLayoutSync && rootElement != null && buildOwner != null) {
-      // Flush dirty widget builds first (idempotent: WidgetsBinding.drawFrame
-      // will see an empty dirty list immediately after) so RenderParagraphs
-      // are converted before PipelineOwner.flushLayout() runs.
-      buildOwner!.buildScope(rootElement!);
-      converter.syncRenderViews(renderViews);
-    }
-
-    super.drawFrame();
-
-    // Catch any RenderParagraphs built lazily during flushLayout() (e.g.
-    // off-screen SliverList cacheExtent items or LayoutBuilder subtrees).
-    if (AppLocaleService.instance.isTraditionalChinese &&
-        ReaderChineseConverter.isLoaded) {
-      converter.syncRenderViews(renderViews);
-    }
+  PipelineOwner createRootPipelineOwner() {
+    return _TraditionalChineseRootPipelineOwner(
+      () => TraditionalChineseRenderConverter.instance.syncRenderViews(
+        renderViews,
+      ),
+    );
   }
 }

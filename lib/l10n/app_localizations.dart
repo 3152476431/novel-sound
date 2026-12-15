@@ -74,7 +74,9 @@ class AppLocalizations {
   static Map<String, String> messagesForLocale(String languageCode) {
     final normalized = languageCode.toLowerCase();
     if (normalized == 'en') return _enMessages;
-    if (normalized == 'zh_tw' || normalized == 'zh-tw' || normalized == 'zh_hant') {
+    if (normalized == 'zh_tw' ||
+        normalized == 'zh-tw' ||
+        normalized == 'zh_hant') {
       return _zhHantMessages;
     }
     return _zhMessages;
