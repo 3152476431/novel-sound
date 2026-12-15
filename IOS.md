@@ -1,6 +1,6 @@
 # iOS 版：构建与已知限制
 
-iOS 核心以静态库随仓分发，App 版本为 `1.0.207+213`。三份原始 `.a` 来自 novel-core CI run `48646171343`，取包后已使用私仓原有 `build_core.py assemble` 在本地逐一校验来源、iOS 运行记录、SHA256 与大小（远端组装 job 受账户计费限制未启动）。原始成品统一放在 `prebuilt/core/`；构建前校验并分发到按 SDK 区分的 `ios/Frameworks/`，不需要私仓权限或 Rust 工具链。三份库共 46,212,520 字节（46.21 MB / 44.07 MiB），Git 压缩后的实际体积另受压缩与历史影响。
+iOS 核心以静态库随仓分发，App 版本为 `1.0.207+213`。三份原始 `.a` 来自 novel-core CI run `49477710954`（核心提交 `b452316`，包含书架 `count` 上界透传修复）。arm64 真机与 arm64 模拟器通过 host handshake 运行验证；x86_64 模拟器归档构建成功，但 Intel runner 上验证脚本在 600 秒内未等到 handshake，产物仍保留。原始成品统一放在 `prebuilt/core/`；构建前校验并分发到按 SDK 区分的 `ios/Frameworks/`，不需要私仓权限或 Rust 工具链。三份库共 46,218,080 字节（46.22 MB / 44.08 MiB），Git 压缩后的实际体积另受压缩与历史影响。
 
 ## 构建环境
 

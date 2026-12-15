@@ -7,13 +7,13 @@ if [[ "$version" != '1.0.207+213' ]]; then
   echo "No verified iOS archives for App version $version" >&2; exit 1
 fi
 core="$ROOT/prebuilt/core"
-# SHA256 from novel-core run 48646171343; validated locally by build_core.py assemble.
+# SHA256 from novel-core run 49477710954 (core b452316).
 (
   cd "$core"
   shasum -a 256 -c <<'SUMS'
-71ef77311484b1b9b696326acadb07761fb2204772137621a1f35a202b4dc8f0  fqapi_core-1.0.207+213-ios-arm64.a
-baa48b2e66f796b992b46548a4b40852bc7cdbb591ee4ac0b9340866138f1947  fqapi_core-1.0.207+213-ios-sim-arm64.a
-825b3792bb98388ab0ec1de79deb0ea0d71ebaebf1454ff0c10d4463475bc368  fqapi_core-1.0.207+213-ios-sim-x86_64.a
+b0818efb73ed228451dca00c6a152884d87c1fb510531ee22d165fdcbbff7aa8  fqapi_core-1.0.207+213-ios-arm64.a
+852b7ac2e94c110516afb11adb6e32d84bca5ed30bac5ccc91e12e9cf501f5de  fqapi_core-1.0.207+213-ios-sim-arm64.a
+de5c44778653e5a886791ccff20bfd2d6c542a68eba20a1bc8a3a7c8d8d09e07  fqapi_core-1.0.207+213-ios-sim-x86_64.a
 SUMS
 )
 device="$core/fqapi_core-$version-ios-arm64.a"
