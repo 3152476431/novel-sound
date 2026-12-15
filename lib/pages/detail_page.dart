@@ -50,6 +50,7 @@ import '../widgets/detail/detail_reviews_sheet.dart';
 import '../widgets/detail/detail_sections.dart';
 import '../widgets/detail/detail_states.dart';
 import '../widgets/detail/detail_style.dart';
+import '../widgets/drama_batch_download_button.dart';
 import '../widgets/home/home_design.dart';
 import '../widgets/home/home_media_card.dart';
 import '../widgets/home/home_shelf.dart';
@@ -785,13 +786,16 @@ class _DetailPageState extends State<DetailPage> {
       ),
       actions: [
         if (_isVideo)
-          GlassIconButton(
-            key: const ValueKey('detail_action_shelf_video'),
-            icon: _inShelf
-                ? CupertinoIcons.bookmark_fill
-                : CupertinoIcons.bookmark,
-            label: _shelfLabel,
-            onPressed: _supported && !_loading ? _toggleShelf : null,
+          ValueListenableBuilder<int>(
+            valueListenable: ShelfStore.instance.listenable,
+            builder: (context, _, _) => GlassIconButton(
+              key: const ValueKey('detail_action_shelf_video'),
+              icon: _inShelf
+                  ? CupertinoIcons.bookmark_fill
+                  : CupertinoIcons.bookmark,
+              label: _shelfLabel,
+              onPressed: _supported && !_loading ? _toggleShelf : null,
+            ),
           ),
         if (_isBook && _allChapters.isNotEmpty && constraints.maxWidth >= 360)
           GlassIconButton(
@@ -1334,6 +1338,20 @@ class _DetailPageState extends State<DetailPage> {
     label: Text(_downloadProgress == null ? '下载' : '下载中'),
   );
 
+  Widget _desktopDramaDownloadButton(HomePalette palette) =>
+      OutlinedButton.icon(
+        key: const Key('detail_drama_download_button_desktop'),
+        onPressed: hasDownloadableEpisodes(_allChapters)
+            ? _showDramaDownloadSheet
+            : null,
+        style: detailOutlineButtonStyle(
+          palette,
+          minimumSize: const Size(108, 44),
+        ),
+        icon: const Icon(LucideIcons.download, size: 16),
+        label: const Text('下载'),
+      );
+
   Widget _desktopWorkspaceActions(
     HomePalette palette, {
     required bool stacked,
@@ -1677,6 +1695,10 @@ class _DetailPageState extends State<DetailPage> {
                   ),
                 ],
               ),
+            ],
+            if (_isVideo && _allChapters.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              _desktopDramaDownloadButton(palette),
             ],
             const SizedBox(height: 12),
             DetailIdRow(id: _contentId, compact: true),

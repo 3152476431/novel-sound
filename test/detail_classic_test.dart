@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:convert';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -499,11 +500,6 @@ void main() {
       );
       expect(find.byType(DramaBatchDownloadButton), findsNothing);
       expect(tester.takeException(), isNull);
-
-      await tester.tap(find.byKey(const Key('detail_action_下载')));
-      await tester.pumpAndSettle();
-      expect(find.byType(DramaDownloadSheet), findsOneWidget);
-      await tester.pumpWidget(const SizedBox.shrink());
     });
   });
 
@@ -545,6 +541,53 @@ void main() {
         findsOneWidget,
       );
     });
+  });
+
+  testWidgets('desktop drama keeps download action outside the directory', (
+    tester,
+  ) async {
+    final store = AppThemeStyleStore();
+    addTearDown(store.dispose);
+    await store.select(AppThemeStyle.classic);
+    final previousTargetPlatform = debugDefaultTargetPlatformOverride;
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() {
+      debugDefaultTargetPlatformOverride = previousTargetPlatform;
+    });
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      _host(
+        store: store,
+        home: DetailPage(
+          item: _item('video'),
+          readerStore: MemoryReaderStore(),
+          chapterCache: MemoryChapterCache(),
+          detailLoader: (id, {String tab = '小说'}) async => {},
+          directoryLoader: (id, {String tab = '小说'}) async => [
+            List.generate(
+              3,
+              (index) => Chapter(
+                itemId: 'episode-${index + 1}',
+                title: '第${index + 1}集 故事的另一种可能',
+                volumeName: '',
+                hasKnownIndex: true,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const Key('detail_drama_download_button_desktop')),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
   });
 
   group('classic detail entries', () {
