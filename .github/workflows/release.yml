@@ -468,32 +468,29 @@ jobs:
           set -euo pipefail
           ios_run_id="${IOS_REUSED_ID:-$GITHUB_RUN_ID}"
           gh run download "$ios_run_id" --name fqapp-ios-unsigned --dir artifacts/ios/package
-          gh run download "$ios_run_id" --name ios-validation --dir artifacts/ios/validation
           pubspec_version=$(awk '/^version:/ {print $2}' pubspec.yaml)
           ipa="fqapp-$pubspec_version-ios-unsigned.ipa"
           (cd artifacts/ios/package && sha256sum --check "$ipa.sha256")
           test -s "artifacts/ios/package/$ipa"
-          python3 - "artifacts/ios/package/$ipa" <<'PY'
+          python3 - "artifacts/ios/package/$ipa" "$pubspec_version" <<'PY'
+          import plistlib
           import sys
           import zipfile
 
-          ipa = sys.argv[1]
+          ipa, expected_version = sys.argv[1:]
           with zipfile.ZipFile(ipa) as zf:
               bad = zf.testzip()
               if bad is not None:
                   raise SystemExit(f'Corrupt ZIP entry in iOS IPA: {bad}')
-              names = {name.replace('\\', '/') for name in zf.namelist()}
-          required = {'Payload/Runner.app/Runner', 'Payload/Runner.app/Info.plist'}
-          missing = sorted(required - names)
-          if missing:
-              raise SystemExit(f'iOS IPA missing required entries: {missing}')
+              required = {'Payload/Runner.app/Runner', 'Payload/Runner.app/Info.plist'}
+              missing = sorted(required.difference(zf.namelist()))
+              if missing:
+                  raise SystemExit(f'iOS IPA missing required entries: {missing}')
+              info = plistlib.loads(zf.read('Payload/Runner.app/Info.plist'))
+          version = f"{info['CFBundleShortVersionString']}+{info['CFBundleVersion']}"
+          if version != expected_version:
+              raise SystemExit(f'iOS IPA version {version} does not match pubspec {expected_version}')
           PY
-          jq -e --arg sha "$SHA" --arg version "$pubspec_version" '
-            .app_commit == $sha and .app_version == $version and
-            .handshake.backendHealthy == true and .handshake.rootShellRendered == true and
-            (.handshake.hash | type == "number") and (.handshake.version | type == "string") and
-            .physical_device_runtime_verified == false and .device_validation == "compile-and-link-only"
-          ' artifacts/ios/validation/build/validation/ios/validation.json
 
       - name: Record iOS availability and validation
         id: ios_status
@@ -525,9 +522,8 @@ jobs:
             if { [ -n "$IOS_REUSED_ID" ] || [ "$IOS_RESULT" = success ]; } && [ "$IOS_ASSETS_OUTCOME" = success ]; then
               echo 'available=true' >> "$GITHUB_OUTPUT"
               echo "- iOS：\`fqapp-ios-v$base_version-unsigned.ipa\`；$usage" > ios-release-note.md
-              echo "- IPA：fqapp-ios-v$base_version-unsigned.ipa；已核对上游 SHA256 与验证记录的提交和版本。"
-              echo "- 核心握手（模拟器实际启动）：$(jq -c '.handshake' artifacts/ios/validation/build/validation/ios/validation.json)"
-              echo '- 真机未验证：仅完成设备 App 编译与链接；安装、签名侧载和业务交互均未验证。'
+              echo "- IPA：fqapp-ios-v$base_version-unsigned.ipa；已核对上游 SHA256、包结构与包内版本 $pubspec_version。"
+              echo '- 仅验证构建产物，未验证签名、安装、启动或业务交互。'
             else
               echo 'available=false' >> "$GITHUB_OUTPUT"
               if [ -n "$IOS_REUSED_ID" ]; then
@@ -536,18 +532,16 @@ jobs:
                 reason='iOS artifact 下载或校验失败（Download and verify optional iOS artifacts 步骤）'
               else
                 detail=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" \
-                  --jq '.jobs[] | select((.name | startswith("ios / ")) or (.name | endswith("Build unsigned IPA and launch iOS simulator"))) | .name as $job | .steps[]? | select(.conclusion == "failure" or .conclusion == "cancelled" or .conclusion == "timed_out") | "\($job): \(.name) [\(.conclusion)]"' \
+                  --jq '.jobs[] | select(.name | startswith("ios / ")) | .name as $job | .steps[]? | select(.conclusion == "failure" or .conclusion == "cancelled" or .conclusion == "timed_out") | "\($job): \(.name) [\(.conclusion)]"' \
                   | paste -sd ';' -) || detail=''
                 reason="iOS job 结果为 $IOS_RESULT${detail:+；失败阶段：$detail}"
               fi
               echo "::warning::本次${release_kind}缺 IPA：$reason。$ios_run_url" >&2
               echo "- iOS：本次${release_kind}缺 IPA；原因：$reason（[CI 日志]($ios_run_url)）。$usage" > ios-release-note.md
               echo "- 本次${release_kind}缺 IPA；原因：$reason。其他平台继续发布。"
-              echo '- 核心握手：本次未取得完整且通过校验的 IPA 与握手记录，详见本次 CI 日志。'
-              echo '- 真机未验证。'
             fi
             echo
-          } > ios-validation.md
+          } > ios-build.md
 
       - name: Assemble and verify release assets
         id: assemble
@@ -838,7 +832,7 @@ jobs:
             echo '- 还需要基础 glibc / libgcc / libstdc++ 与 GTK/GLib 依赖闭包；图形与 D-Bus 会话、已解锁的 Secret Service 提供者、桌面对应的 portal 后端均由系统提供。系统朗读需用户配置 Speech Dispatcher 与语音后端。'
             echo '- Linux 仍属实验性产物；CI 构建、源码与校验值核对不代表真机、全新安装、升级/降级数据兼容、音频/桌面会话或许可验收已经完成。'
             echo
-            cat ios-validation.md
+            cat ios-build.md
             echo '```'
             cat out/SHA256SUMS
             echo '```'

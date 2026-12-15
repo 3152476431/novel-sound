@@ -30,55 +30,6 @@ class ReaderContentConfig {
     global = next;
   }
 
-  static ChapterContent transform(
-    ChapterContent content,
-    String title,
-    ReaderConfigValues book,
-  ) {
-    final mode = global.integer('chineseConverterType');
-    final blocks = <ChapterBlock>[];
-    for (final block in content.blocks) {
-      if (block is! ChapterParagraph) {
-        blocks.add(block);
-        continue;
-      }
-      var text = ReaderChineseConverter.convert(block.text, mode);
-      if (book.flag('removeSameTitle', true) &&
-          text.replaceAll(RegExp(r'\s'), '') ==
-              ReaderChineseConverter.convert(
-                title,
-                mode,
-              ).replaceAll(RegExp(r'\s'), '')) {
-        text = '';
-      }
-      if (book.flag('reSegment')) {
-        text = text.replaceAllMapped(
-          RegExp(r'([。！？!?][”」』]?)\s*(?=[^\n])'),
-          (m) => '${m[1]}\n',
-        );
-      }
-      blocks.add(
-        ChapterParagraph(
-          text,
-          paraIndex: block.paraIndex,
-          startMs: block.startMs,
-          isImageCaption: block.isImageCaption,
-          blkSpans: mode == 0 && !book.flag('reSegment')
-              ? block.blkSpans
-              : const [],
-        ),
-      );
-    }
-    return ChapterContent(
-      blocks: blocks,
-      legacyText: content.legacyText,
-      illustrationsChecked: content.illustrationsChecked,
-      paragraphIdsChecked: content.paragraphIdsChecked,
-      timelineChecked: content.timelineChecked,
-      blockTypesChecked: content.blockTypesChecked,
-    );
-  }
-
   static TextReplacementResult transformReplacement(
     TextReplacementResult result,
     ReaderConfigValues book,
