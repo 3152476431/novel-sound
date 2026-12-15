@@ -785,6 +785,21 @@ class _DetailPageState extends State<DetailPage> {
         ),
       ),
       actions: [
+        if (_isManga)
+          Padding(
+            padding: const EdgeInsets.only(right: 10),
+            child: Center(
+              child: ValueListenableBuilder<int>(
+                valueListenable: ShelfStore.instance.listenable,
+                builder: (context, _, _) => DetailShelfPill(
+                  inShelf: _inShelf,
+                  enabled: !_loading && _supported,
+                  onTap: _toggleShelf,
+                  keyName: 'detail_shelf_button',
+                ),
+              ),
+            ),
+          ),
         if (_isBook && _allChapters.isNotEmpty && constraints.maxWidth >= 360)
           GlassIconButton(
             key: const Key('detail_action_ai'),
@@ -845,11 +860,20 @@ class _DetailPageState extends State<DetailPage> {
   Widget _phoneBody(BuildContext context) {
     final safe = MediaQuery.paddingOf(context);
     final edge = MediaQuery.sizeOf(context).width >= 700 ? 40.0 : 24.0;
-    final geometry = glassActionDockGeometry(
-      context,
-      primary: _readBarLabel,
-      secondary: _shelfLabel,
-    );
+    final geometry = _isManga
+        ? (
+            stacked: false,
+            height: DockLayout.heightOf(context),
+            extent:
+                DockLayout.heightOf(context) +
+                DockLayout.bottomPaddingOf(context, viewPadding: true) +
+                12,
+          )
+        : glassActionDockGeometry(
+            context,
+            primary: _readBarLabel,
+            secondary: _shelfLabel,
+          );
     final entries = !_loading && _supported
         ? detailArchiveContents(
             chapters: _allChapters,
@@ -917,28 +941,44 @@ class _DetailPageState extends State<DetailPage> {
               DockLayout.actionSideInset + safe.left,
               0,
               DockLayout.actionSideInset + safe.right,
-              DockLayout.bottomPaddingOf(context, viewPadding: true),
+              _isManga
+                  ? 0
+                  : DockLayout.bottomPaddingOf(context, viewPadding: true),
             ),
             child: ConstrainedBox(
               constraints: const BoxConstraints(
                 maxWidth: DockLayout.actionMaxWidth,
               ),
-              child: ValueListenableBuilder<int>(
-                valueListenable: ShelfStore.instance.listenable,
-                builder: (context, _, _) => DetailArchiveDock(
-                  primaryLabel: _readBarLabel,
-                  primaryIcon: CupertinoIcons.play_fill,
-                  onPrimary: _supported && !_loading && _allChapters.isNotEmpty
-                      ? _openLastPosition
-                      : null,
-                  primaryLoading: _opening,
-                  secondaryLabel: _shelfLabel,
-                  secondaryIcon: _inShelf
-                      ? CupertinoIcons.bookmark_fill
-                      : CupertinoIcons.bookmark,
-                  onSecondary: _supported && !_loading ? _toggleShelf : null,
-                ),
-              ),
+              child: _isManga
+                  ? ClassicDetailReadBar(
+                      label: _readBarLabel,
+                      opening: _opening,
+                      enabled:
+                          _supported && !_loading && _allChapters.isNotEmpty,
+                      actionsEnabled:
+                          _supported && !_loading && _allChapters.isNotEmpty,
+                      onRead: () => unawaited(_openLastPosition()),
+                      onDownload: _showComicDownloadSheet,
+                    )
+                  : ValueListenableBuilder<int>(
+                      valueListenable: ShelfStore.instance.listenable,
+                      builder: (context, _, _) => DetailArchiveDock(
+                        primaryLabel: _readBarLabel,
+                        primaryIcon: CupertinoIcons.play_fill,
+                        onPrimary:
+                            _supported && !_loading && _allChapters.isNotEmpty
+                            ? _openLastPosition
+                            : null,
+                        primaryLoading: _opening,
+                        secondaryLabel: _shelfLabel,
+                        secondaryIcon: _inShelf
+                            ? CupertinoIcons.bookmark_fill
+                            : CupertinoIcons.bookmark,
+                        onSecondary: _supported && !_loading
+                            ? _toggleShelf
+                            : null,
+                      ),
+                    ),
             ),
           ),
         ),
@@ -1060,14 +1100,21 @@ class _DetailPageState extends State<DetailPage> {
     if (!_isManga || _contentId.isEmpty || _allChapters.isEmpty) return null;
     return TextButton.icon(
       key: const ValueKey('comic-detail-download-button'),
-      onPressed: () => ComicDownloadSheet.show(
+      onPressed: _showComicDownloadSheet,
+      icon: const Icon(Icons.download_outlined, size: 18),
+      label: const Text('批量缓存'),
+    );
+  }
+
+  void _showComicDownloadSheet() {
+    if (!_isManga || _contentId.isEmpty || _allChapters.isEmpty) return;
+    unawaited(
+      ComicDownloadSheet.show(
         context,
         item: widget.item,
         chapters: _allChapters,
         currentIndex: _resumeIndex ?? 0,
       ),
-      icon: const Icon(Icons.download_outlined, size: 18),
-      label: const Text('批量缓存'),
     );
   }
 

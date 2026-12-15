@@ -1,6 +1,10 @@
 import 'dart:io';
+import 'dart:convert';
+import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -10,6 +14,7 @@ import 'package:fqapp/models/media_item.dart';
 import 'package:fqapp/pages/ai_reading/settings/ai_book_settings_page.dart';
 import 'package:fqapp/pages/audio_page.dart';
 import 'package:fqapp/pages/detail_page.dart';
+import 'package:fqapp/pages/comic_download_sheet.dart';
 import 'package:fqapp/pages/reader_page.dart';
 import 'package:fqapp/services/app_theme.dart';
 import 'package:fqapp/services/app_theme_style.dart';
@@ -30,6 +35,9 @@ import 'package:fqapp/widgets/wenku/wenku_ui.dart';
 
 import 'support/fakes.dart';
 
+const _captureComicDetail = bool.fromEnvironment('FQAPP_CAPTURE_LAYOUT');
+const _comicDetailCaptureKey = Key('comic-detail-capture');
+
 /// Classic 详情 (PR #292 task D) against the one live `DetailPage`.
 ///
 /// The page keeps a single `_DetailPageState`, so these tests drive the same
@@ -38,6 +46,25 @@ import 'support/fakes.dart';
 /// sheet, 评论, 入架, 下载, and the kind-specific primary label.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(() async {
+    if (!_captureComicDetail) return;
+    final fonts =
+        jsonDecode(await rootBundle.loadString('FontManifest.json')) as List;
+    for (final family in fonts) {
+      final loader = FontLoader(family['family'] as String);
+      for (final font in family['fonts'] as List) {
+        loader.addFont(rootBundle.load(font['asset'] as String));
+      }
+      await loader.load();
+    }
+    final windowsChineseFont = File(r'C:\Windows\Fonts\msyh.ttc');
+    if (windowsChineseFont.existsSync()) {
+      await (FontLoader('ComicDetailScreenshotQA')..addFont(
+            windowsChineseFont.readAsBytes().then(ByteData.sublistView),
+          ))
+          .load();
+    }
+  });
   late Directory hiveDirectory;
 
   setUp(() async {
@@ -200,6 +227,24 @@ void main() {
       expect(find.byKey(const Key('detail_download_cached')), findsOneWidget);
     });
 
+    testWidgets('漫画下载入口在底栏并打开批量选章面板', (tester) async {
+      final store = await _pumpClassic(tester, item: _item('manga'));
+      addTearDown(store.dispose);
+
+      final download = find.byKey(const Key('detail_action_下载'));
+      expect(download.hitTestable(), findsOneWidget);
+      expect(
+        find.byKey(const Key('detail_read_button')).hitTestable(),
+        findsOneWidget,
+      );
+      if (_captureComicDetail) {
+        await _captureComicScreenshot(tester);
+      }
+      await tester.tap(download);
+      await tester.pump();
+      expect(find.byType(ComicDownloadSheet), findsOneWidget);
+    });
+
     testWidgets('a running batch shows determinate progress in the bar', (
       tester,
     ) async {
@@ -305,7 +350,7 @@ void main() {
         kind: 'manga',
         label: '开始阅读',
         listen: false,
-        download: false,
+        download: true,
         action: '开始阅读',
       ),
       (
@@ -798,6 +843,26 @@ void main() {
       );
       expect(primary.onPressed, isNotNull);
     });
+
+    testWidgets('档案漫画详情在底栏显示下载且保留书架入口', (tester) async {
+      final store = await _pumpClassic(tester, item: _item('manga'));
+      addTearDown(store.dispose);
+      await store.select(AppThemeStyle.archive);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ClassicDetailReadBar), findsOneWidget);
+      expect(find.byType(DetailArchiveDock), findsNothing);
+      expect(find.byKey(const Key('detail_shelf_button')), findsOneWidget);
+      final download = find.byKey(const Key('detail_action_下载'));
+      expect(download.hitTestable(), findsOneWidget);
+      expect(
+        find.byKey(const Key('detail_read_button')).hitTestable(),
+        findsOneWidget,
+      );
+      await tester.tap(download);
+      await tester.pump();
+      expect(find.byType(ComicDownloadSheet), findsOneWidget);
+    });
   });
 }
 
@@ -808,14 +873,51 @@ Widget _host({
   List<NavigatorObserver> observers = const [],
 }) => ValueListenableBuilder<AppThemeStyle>(
   valueListenable: store,
-  builder: (context, style, _) => MaterialApp(
-    navigatorObservers: observers,
-    theme: AppTheme.createTheme(brightness, style: style),
-    builder: (context, child) =>
-        AppUiScope(store: store, child: child ?? const SizedBox.shrink()),
-    home: home,
-  ),
+  builder: (context, style, _) {
+    final baseTheme = AppTheme.createTheme(brightness, style: style);
+    final theme = _captureComicDetail
+        ? baseTheme.copyWith(
+            textTheme: baseTheme.textTheme.apply(
+              fontFamily: 'ComicDetailScreenshotQA',
+            ),
+            primaryTextTheme: baseTheme.primaryTextTheme.apply(
+              fontFamily: 'ComicDetailScreenshotQA',
+            ),
+            appBarTheme: baseTheme.appBarTheme.copyWith(
+              titleTextStyle: baseTheme.appBarTheme.titleTextStyle?.copyWith(
+                fontFamily: 'ComicDetailScreenshotQA',
+              ),
+            ),
+          )
+        : baseTheme;
+    return MaterialApp(
+      navigatorObservers: observers,
+      theme: theme,
+      builder: (context, child) =>
+          AppUiScope(store: store, child: child ?? const SizedBox.shrink()),
+      home: _captureComicDetail
+          ? RepaintBoundary(key: _comicDetailCaptureKey, child: home)
+          : home,
+    );
+  },
 );
+
+Future<void> _captureComicScreenshot(WidgetTester tester) async {
+  await tester.runAsync(() async {
+    final boundary = tester.renderObject<RenderRepaintBoundary>(
+      find.byKey(_comicDetailCaptureKey),
+    );
+    final image = await boundary.toImage(pixelRatio: 1);
+    try {
+      final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+      final file = File('build/review-740/detail-download-comic.png');
+      await file.parent.create(recursive: true);
+      await file.writeAsBytes(bytes!.buffer.asUint8List());
+    } finally {
+      image.dispose();
+    }
+  });
+}
 
 Future<AppThemeStyleStore> _pumpClassic(
   WidgetTester tester, {
