@@ -160,11 +160,15 @@ Future<bool> openLastReadBook(
   }
   final resolvedCache = cacheStore ?? ChapterCacheStore.instance;
   final resolvedStore = libraryStore ?? LibraryStore.instance;
+  final offlineOnly =
+      target.kind == 'manga' && !(await currentConnectivity()).online;
+  if (!context.mounted) return false;
   if (await openRecentBook(
     context,
     target,
     cache: resolvedCache,
     readerStore: resolvedStore,
+    offlineOnly: offlineOnly,
   )) {
     return true;
   }

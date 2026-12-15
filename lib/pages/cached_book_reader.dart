@@ -6,6 +6,7 @@ import '../models/media_item.dart';
 import '../models/shuqi_book.dart';
 import '../services/book_updates.dart';
 import '../services/chapter_cache_store.dart';
+import '../services/comic_downloads.dart';
 import '../services/connectivity_status.dart';
 import '../services/library_store.dart';
 import '../services/media_history_store.dart';
@@ -28,6 +29,7 @@ Future<bool> openRecentBook(
   ChapterCache? cache,
   ReaderStore? readerStore,
   BookDirectoryLoader? directoryLoader,
+  bool offlineOnly = false,
 }) async {
   final kind = item.kind;
   // Shelf/history items carry the upstream ID and source. Only the local
@@ -113,6 +115,8 @@ Future<bool> openRecentBook(
               readerStore: baseStore,
               cache: cache,
               shelfItem: item,
+              downloads: ComicDownloads.instance,
+              offlineOnly: offlineOnly,
             )
           : _RecentBookReader(
               book: CachedBook(

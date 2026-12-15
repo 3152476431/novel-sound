@@ -14,6 +14,7 @@ import '../services/app_theme_style.dart';
 import '../services/theme_package.dart';
 import '../services/book_open_preferences.dart';
 import '../services/chapter_cache_store.dart';
+import '../services/connectivity_status.dart';
 import '../services/desktop_platform.dart';
 import '../services/drama_feature_preferences.dart';
 import '../services/frame_stats.dart';
@@ -1187,11 +1188,15 @@ class _HomePageState extends ConsumerState<HomePage> {
   }
 
   Future<void> _resumeItem(MediaItem item) async {
+    final offlineOnly =
+        item.kind == 'manga' && !(await currentConnectivity()).online;
+    if (!mounted) return;
     if (await openRecentBook(
       context,
       item,
       cache: widget.cacheStore,
       readerStore: widget.readerStore,
+      offlineOnly: offlineOnly,
     )) {
       return;
     }

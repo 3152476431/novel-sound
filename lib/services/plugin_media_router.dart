@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../models/media_item.dart';
 import '../pages/audio_page.dart';
 import '../pages/comic_reader_page.dart';
+import 'comic_downloads.dart';
 import '../pages/player_page.dart';
 import '../pages/plugin_novel_pages.dart';
 import 'plugin_manager.dart';
@@ -149,6 +150,7 @@ Future<void> openPluginMediaCard(
       chapters: chapters,
       startIndex: 0,
       shelfItem: media,
+      downloads: ComicDownloads.instance,
     ),
     _ => PluginNovelDetailPage(
       plugin: plugin,

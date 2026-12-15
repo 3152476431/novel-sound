@@ -12,6 +12,8 @@ import 'package:fqapp/models/comic_reading_mode.dart';
 import 'package:fqapp/models/media_item.dart';
 import 'package:fqapp/pages/comic_reader_page.dart';
 import 'package:fqapp/services/comic_page_layout.dart';
+import 'package:fqapp/services/comic_download_store.dart';
+import 'package:fqapp/services/comic_downloads.dart';
 import 'package:fqapp/services/library_store.dart';
 import 'package:fqapp/services/reader_menu_settings.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -91,6 +93,91 @@ void main() {
             as ResizeImage;
     expect((noHeaders.imageProvider as NetworkImage).headers, isNull);
   });
+
+  testWidgets(
+    'offline reader opens saved chapter images without calling network',
+    (tester) async {
+      final root = await tester.runAsync(
+        () => Directory.systemTemp.createTemp('comic-offline-reader-'),
+      );
+      expect(root, isNotNull);
+      final localItem = MediaItem(
+        id: 'offline-comic',
+        title: '已下载漫画',
+        cover: '',
+        author: '',
+        badge: '',
+        ep: '',
+        kind: 'manga',
+        source: 'plugin-offline',
+      );
+      final chapter = Chapter(
+        itemId: 'offline-chapter',
+        title: '已下载章节',
+        volumeName: '',
+      );
+      final writer = ComicDownloadStore(directoryResolver: () async => root!);
+      await tester.runAsync(() async {
+        await writer.saveCatalogue(localItem, [chapter]);
+        final pages = await writer.chapter(localItem, chapter.itemId);
+        await pages.prepare(1, chapter.version);
+        await pages.put(0, _onePixelPng);
+      });
+      final downloads = ComicDownloads(
+        store: ComicDownloadStore(directoryResolver: () async => root!),
+        imageLoader: (_, _, _) async =>
+            throw StateError('network must not run'),
+      );
+
+      var networkCalls = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ComicReaderPage(
+            bookId: localItem.id,
+            title: localItem.title,
+            chapters: [chapter],
+            startIndex: 0,
+            readerStore: _ComicStore(),
+            cache: MemoryChapterCache(),
+            shelfItem: localItem,
+            downloads: downloads,
+            offlineOnly: true,
+            chapterLoader: (_) async {
+              networkCalls++;
+              throw StateError('network must not run');
+            },
+            imageProviderFactory: _providerFor(portrait),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 100)),
+      );
+      await tester.pump();
+
+      expect(networkCalls, 0);
+      expect(
+        find.byKey(const ValueKey('comic_reader_download_button')),
+        findsOneWidget,
+      );
+      expect(find.text('已下载章节'), findsOneWidget);
+      expect(find.text('离线缓存不可用或本章尚未下载'), findsNothing);
+      expect(tester.takeException(), isNull);
+      await _leave(tester);
+      PaintingBinding.instance.imageCache.clear();
+      PaintingBinding.instance.imageCache.clearLiveImages();
+      await tester.runAsync(() async {
+        for (var attempt = 0; attempt < 8 && await root!.exists(); attempt++) {
+          try {
+            await root.delete(recursive: true);
+          } on FileSystemException {
+            await Future<void>.delayed(const Duration(milliseconds: 100));
+          }
+        }
+      });
+    },
+  );
 
   testWidgets('default provider fetches capability URLs and displays them', (
     tester,

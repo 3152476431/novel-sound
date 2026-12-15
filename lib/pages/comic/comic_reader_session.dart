@@ -113,6 +113,32 @@ extension _ComicReaderSession on _ComicReaderPageState {
     Chapter chapter,
     BackendRequest request,
   ) async {
+    final item =
+        widget.shelfItem ??
+        MediaItem(
+          id: widget.bookId,
+          title: widget.title,
+          cover: widget.cover,
+          author: '',
+          badge: '',
+          ep: '',
+          kind: 'manga',
+        );
+    if (widget.downloads != null) {
+      try {
+        final pages =
+            await (widget.downloads?.store ?? ComicDownloads.instance.store)
+                .chapter(item, chapter.itemId);
+        if (pages.complete) return pages.images;
+      } catch (_) {
+        if (widget.offlineOnly) {
+          throw const ApiException('离线缓存不可用或本章尚未下载');
+        }
+      }
+    }
+    if (widget.offlineOnly) {
+      throw const ApiException('离线缓存不可用或本章尚未下载');
+    }
     final api = ApiClient.instance;
     final images = await api.withCancellation(
       request,
