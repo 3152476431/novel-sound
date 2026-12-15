@@ -18,6 +18,7 @@ import '../models/shuqi_book.dart';
 import '../services/api_client.dart';
 import '../services/app_theme_style.dart';
 import '../services/audio_history.dart';
+import '../services/audio_source_preferences.dart';
 import '../services/book_open_preferences.dart';
 import '../services/catalogue_order_preferences.dart';
 import '../services/chapter_cache_store.dart';
@@ -785,11 +786,13 @@ class _DetailPageState extends State<DetailPage> {
         ),
       ),
       actions: [
-        if (_isVideo)
+        if (_isVideo || _isAudio)
           ValueListenableBuilder<int>(
             valueListenable: ShelfStore.instance.listenable,
             builder: (context, _, _) => GlassIconButton(
-              key: const ValueKey('detail_action_shelf_video'),
+              key: ValueKey(
+                'detail_action_shelf_${_isVideo ? 'video' : 'audio'}',
+              ),
               icon: _inShelf
                   ? CupertinoIcons.bookmark_fill
                   : CupertinoIcons.bookmark,
@@ -857,7 +860,7 @@ class _DetailPageState extends State<DetailPage> {
   Widget _phoneBody(BuildContext context) {
     final safe = MediaQuery.paddingOf(context);
     final edge = MediaQuery.sizeOf(context).width >= 700 ? 40.0 : 24.0;
-    final geometry = _isVideo
+    final geometry = _isVideo || _isAudio
         ? (
             stacked: false,
             height: DockLayout.heightOf(context),
@@ -938,7 +941,7 @@ class _DetailPageState extends State<DetailPage> {
               DockLayout.actionSideInset + safe.left,
               0,
               DockLayout.actionSideInset + safe.right,
-              _isVideo
+              _isVideo || _isAudio
                   ? 0
                   : DockLayout.bottomPaddingOf(context, viewPadding: true),
             ),
@@ -946,7 +949,7 @@ class _DetailPageState extends State<DetailPage> {
               constraints: const BoxConstraints(
                 maxWidth: DockLayout.actionMaxWidth,
               ),
-              child: _isVideo
+              child: _isVideo || _isAudio
                   ? ClassicDetailReadBar(
                       label: _readBarLabel,
                       opening: _opening,
@@ -954,11 +957,15 @@ class _DetailPageState extends State<DetailPage> {
                           _supported && !_loading && _allChapters.isNotEmpty,
                       actionsEnabled:
                           _supported &&
-                          supportsVideoPlayback &&
                           !_loading &&
-                          _allChapters.isNotEmpty,
+                          _allChapters.isNotEmpty &&
+                          (!_isVideo || supportsVideoPlayback),
                       onRead: () => unawaited(_openLastPosition()),
-                      onDownload: _showDramaDownloadSheet,
+                      onDownload: _isVideo
+                          ? _showDramaDownloadSheet
+                          : _isAudio
+                          ? _showAudioDownloadSheet
+                          : null,
                     )
                   : ValueListenableBuilder<int>(
                       valueListenable: ShelfStore.instance.listenable,
@@ -1112,6 +1119,72 @@ class _DetailPageState extends State<DetailPage> {
         episodes: _allChapters,
         currentIndex: _resumeIndex ?? 0,
       ),
+    );
+  }
+
+  Future<void> _showAudioDownloadSheet() async {
+    if (!_isAudio || _allChapters.isEmpty) return;
+    final source = await AudioSourcePreferences.instance.load(_contentId);
+    final bookId = source?.bookId ?? _contentId;
+    final store = widget.readerStore ?? LibraryStore.instance;
+    Map<String, dynamic>? history;
+    try {
+      history = await AudioHistory(store).load(bookId);
+    } catch (_) {}
+    var chapters = _allChapters;
+    final savedTone = history?['requestedToneId'] ?? history?['toneId'];
+    final toneId =
+        source?.toneId ??
+        (savedTone is String && savedTone.isNotEmpty ? savedTone : '0');
+    if (source != null && source.bookId != _contentId) {
+      try {
+        final volumes =
+            await (widget.directoryLoader ??
+                ApiClient.instance.directoryChapters)(source.bookId, tab: '听书');
+        final sourceChapters = [for (final volume in volumes) ...volume];
+        if (sourceChapters.isEmpty) throw StateError('目录为空');
+        chapters = sourceChapters;
+      } catch (_) {
+        if (mounted) _snack('当前音色目录暂不可用，请进入听书页重试');
+        return;
+      }
+    }
+    if (!mounted) return;
+    await ReaderChapterOrder.instance.load();
+    if (!mounted) return;
+    final readingOrder = ReaderChapterOrder.instance.chapters(bookId, chapters);
+    final savedSourceIndex = ReaderChapterOrder.instance
+        .resolveResumeSourceIndex(bookId, chapters, history, audioOnly: true);
+    final savedChapterId = savedSourceIndex == null
+        ? null
+        : chapters[savedSourceIndex].itemId;
+    final detailChapterId =
+        bookId == _contentId &&
+            _resumeIndex != null &&
+            _resumeIndex! < _allChapters.length
+        ? _allChapters[_resumeIndex!].itemId
+        : null;
+    final currentChapterId = savedChapterId ?? detailChapterId;
+    final currentIndex = currentChapterId == null
+        ? 0
+        : ReaderChapterOrder.instance.indexOfChapter(
+            readingOrder,
+            currentChapterId,
+          );
+    await showAudioDownloadSheet(
+      context,
+      bookId: bookId,
+      title: source?.title.isNotEmpty == true
+          ? source!.title
+          : (_bookDetail?.title ?? widget.item.title),
+      cover: source?.cover.isNotEmpty == true
+          ? source!.cover
+          : (_bookDetail?.cover ?? widget.item.cover),
+      toneId: toneId,
+      chapters: chapters,
+      readingOrder: readingOrder,
+      currentIndex: currentIndex,
+      cache: widget.chapterCache,
     );
   }
 

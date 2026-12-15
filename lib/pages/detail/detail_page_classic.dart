@@ -32,6 +32,7 @@ extension _DetailPageClassic on _DetailPageState {
           actionsEnabled:
               _supported &&
               (_isBook ||
+                  _isAudio && !_loading && _allChapters.isNotEmpty ||
                   _isVideo &&
                       supportsVideoPlayback &&
                       !_loading &&
@@ -42,6 +43,8 @@ extension _DetailPageClassic on _DetailPageState {
               ? () => unawaited(_showDownloadSheet())
               : _isVideo
               ? _showDramaDownloadSheet
+              : _isAudio
+              ? _showAudioDownloadSheet
               : null,
           download: _isBook ? _downloadProgress : null,
         ),
