@@ -44,6 +44,7 @@ class ClassicDetailDirectorySection extends StatelessWidget {
   final String? error;
   final String emptyMessage;
   final VoidCallback onOpenAll;
+  final Widget? downloadAction;
   final VoidCallback onRetry;
   final ValueChanged<Chapter> onOpenChapter;
 
@@ -57,6 +58,7 @@ class ClassicDetailDirectorySection extends StatelessWidget {
     this.chapterCount = 0,
     this.readTimeLabel,
     required this.onOpenAll,
+    this.downloadAction,
     required this.onRetry,
     required this.onOpenChapter,
     this.error,
@@ -130,7 +132,12 @@ class ClassicDetailDirectorySection extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = HomePalette.of(context);
     final progress = _progress();
-    final action = _action(palette);
+    final action = downloadAction == null
+        ? _action(palette)
+        : Wrap(
+            alignment: WrapAlignment.end,
+            children: [downloadAction!, _action(palette)],
+          );
     final heading = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -152,7 +159,9 @@ class ClassicDetailDirectorySection extends StatelessWidget {
         ],
       ],
     );
-    final stackedHeader = MediaQuery.textScalerOf(context).scale(15) > 30;
+    final stackedHeader =
+        MediaQuery.textScalerOf(context).scale(15) >
+        (downloadAction == null ? 30 : 18);
     final rows = error != null
         ? DetailInlineError(message: error!, onRetry: onRetry)
         : preview.isEmpty

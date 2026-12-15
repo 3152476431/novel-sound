@@ -258,6 +258,7 @@ extension _DetailPageClassic on _DetailPageState {
     final complete = !_isVideo || hasCompleteEpisodeCatalogue(_allChapters);
     return ClassicDetailDirectorySection(
       statusLabel: _classicDirectoryStatus,
+      downloadAction: _dramaDownloadAction,
       catalogueComplete: complete,
       preview: _previewChapters(),
       currentIndex: _previewCurrentIndex(),

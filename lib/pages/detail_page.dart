@@ -50,6 +50,7 @@ import '../widgets/detail/detail_reviews_sheet.dart';
 import '../widgets/detail/detail_sections.dart';
 import '../widgets/detail/detail_states.dart';
 import '../widgets/detail/detail_style.dart';
+import '../widgets/drama_batch_download_button.dart';
 import '../widgets/home/home_design.dart';
 import '../widgets/home/home_media_card.dart';
 import '../widgets/home/home_shelf.dart';
@@ -63,6 +64,7 @@ import 'audio_page.dart';
 import 'author_page.dart';
 import 'cached_book_reader.dart';
 import 'comic_reader_page.dart';
+import 'drama_download_sheet.dart';
 import 'player_page.dart';
 import 'plugin_novel_pages.dart';
 import 'reader_page.dart';
@@ -1036,6 +1038,7 @@ class _DetailPageState extends State<DetailPage> {
             key: contentAnchorKey('directory'),
             child: DetailArchiveContentsHeading(
               countLabel: _directoryCountLabel,
+              downloadAction: _dramaDownloadAction,
               reversed: _catalogueReversed,
               onToggleOrder: _allChapters.length < 2
                   ? null
@@ -1050,6 +1053,25 @@ class _DetailPageState extends State<DetailPage> {
             AppText('暂无章节', style: TextStyle(color: scheme.onSurfaceVariant)),
         ],
       ],
+    );
+  }
+
+  Widget? get _dramaDownloadAction {
+    if (!_isVideo ||
+        _contentId.isEmpty ||
+        !hasDownloadableEpisodes(_allChapters)) {
+      return null;
+    }
+    return DramaBatchDownloadButton(
+      onPressed: () => DramaDownloadSheet.show(
+        context,
+        seriesId: _contentId,
+        kind: widget.item.kind,
+        title: widget.item.title,
+        cover: widget.item.cover,
+        episodes: _allChapters,
+        currentIndex: _resumeIndex ?? 0,
+      ),
     );
   }
 
@@ -1760,6 +1782,7 @@ class _DetailPageState extends State<DetailPage> {
               Row(
                 children: [
                   Expanded(child: _desktopSectionTabs(palette)),
+                  ?_dramaDownloadAction,
                   if (summary.isNotEmpty)
                     Text(
                       summary,
