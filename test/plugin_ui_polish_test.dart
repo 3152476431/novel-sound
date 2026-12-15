@@ -67,7 +67,6 @@ void main() {
             body: PluginSourceHomeBody(
               plugin: officialPlugin,
               hasHomeToolbar: true,
-              leadingAction: const Text('书源切换入口'),
               loader: (_, channel) async {
                 channels.add(channel);
                 return [example];
@@ -114,7 +113,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(ClassicHomeRankRail), findsNothing);
       expect(find.text('为你推荐'), findsNothing);
-      expect(find.text('书源切换入口'), findsOneWidget);
+      expect(find.text('书源切换入口'), findsNothing);
       await tester.tap(find.text('推荐'));
       await tester.pumpAndSettle();
       expect(find.text('榜首作品-peak'), findsOneWidget);
@@ -283,47 +282,46 @@ void main() {
     },
   );
 
-  testWidgets(
-    'compact home keeps the first title and ranking above the dock after retry',
-    (tester) async {
-      await tester.binding.setSurfaceSize(const Size(320, 640));
-      addTearDown(() => tester.binding.setSurfaceSize(null));
-      var attempts = 0;
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: Padding(
-              padding: const EdgeInsets.only(top: 130),
-              child: PluginSourceHomeBody(
-                plugin: officialPlugin,
-                hasHomeToolbar: true,
-                rankingsLoader: (_, _) async => const [],
-                loader: (plugin, channel) async {
-                  if (++attempts == 1) throw StateError('UPSTREAM_ERROR');
-                  return [example];
-                },
-              ),
+  testWidgets('compact home keeps the first title above the dock after retry', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(320, 640));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    var attempts = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Padding(
+            padding: const EdgeInsets.only(top: 130),
+            child: PluginSourceHomeBody(
+              plugin: officialPlugin,
+              hasHomeToolbar: true,
+              rankingsLoader: (_, _) async => const [],
+              loader: (plugin, channel) async {
+                if (++attempts == 1) throw StateError('UPSTREAM_ERROR');
+                return [example];
+              },
             ),
           ),
         ),
-      );
-      await tester.pumpAndSettle();
-      expect(find.textContaining('UPSTREAM_ERROR'), findsNothing);
-      expect(find.text('切换书源').hitTestable(), findsOneWidget);
-      await tester.tap(find.text('重试'));
-      await tester.pumpAndSettle();
-      expect(find.text('榜单').hitTestable(), findsOneWidget);
-      expect(find.text('为你推荐'), findsOneWidget);
-      expect(find.byType(ClassicHomeRankRail), findsNothing);
-      expect(find.text('搜索'), findsNothing);
-      expect(find.text('分类'), findsNothing);
-      expect(
-        tester.getBottomLeft(find.text(example.title)).dy,
-        lessThan(640 - 72),
-      );
-      expect(tester.takeException(), isNull);
-    },
-  );
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('UPSTREAM_ERROR'), findsNothing);
+    expect(find.text('切换书源').hitTestable(), findsOneWidget);
+    await tester.tap(find.text('重试'));
+    await tester.pumpAndSettle();
+    expect(find.text('榜单').hitTestable(), findsNothing);
+    expect(find.text('为你推荐'), findsOneWidget);
+    expect(find.byType(ClassicHomeRankRail), findsNothing);
+    expect(find.text('搜索'), findsNothing);
+    expect(find.text('分类'), findsNothing);
+    expect(
+      tester.getBottomLeft(find.text(example.title)).dy,
+      lessThan(640 - 72),
+    );
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets(
     'source search focuses on entry and retries only the submitted query',

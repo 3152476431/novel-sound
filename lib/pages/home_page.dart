@@ -602,9 +602,6 @@ class _HomePageState extends ConsumerState<HomePage> {
                           return PluginSourceHomeBody(
                             plugin: effectivePlugin,
                             hasHomeToolbar: hasToolbar,
-                            leadingAction: hasToolbar
-                                ? const BookSourceSwitcherChip()
-                                : null,
                           );
                         }
                         if (PluginManager.instance.sourceSeparationEnabled) {

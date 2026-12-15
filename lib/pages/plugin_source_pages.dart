@@ -171,7 +171,6 @@ class PluginSourceHomeBody extends StatefulWidget {
     this.initialChannelId,
     this.showChannelStrip = true,
     this.hasHomeToolbar = false,
-    this.leadingAction,
   });
 
   final InstalledPlugin plugin;
@@ -182,10 +181,6 @@ class PluginSourceHomeBody extends StatefulWidget {
   /// Whether to show the channel selector strip at the top.
   final bool showChannelStrip;
   final bool hasHomeToolbar;
-
-  /// Optional compact action placed at the start of the slim utility bar
-  /// (e.g. [BookSourceSwitcherChip] on [HomePage]).
-  final Widget? leadingAction;
 
   /// Optional test loader to inject synthetic/partial items without FFI.
   final Future<List<PluginDiscoverItem>> Function(
@@ -537,7 +532,7 @@ class _PluginSourceHomeBodyState extends State<PluginSourceHomeBody> {
               slivers: [
                 if (showRankRail)
                   SliverToBoxAdapter(child: _buildRankRail())
-                else
+                else if (!widget.hasHomeToolbar)
                   SliverPadding(
                     padding: widget.hasHomeToolbar
                         ? const EdgeInsets.fromLTRB(
@@ -556,7 +551,6 @@ class _PluginSourceHomeBodyState extends State<PluginSourceHomeBody> {
                       child: _PluginSourceBanner(
                         plugin: widget.plugin,
                         hasHomeToolbar: widget.hasHomeToolbar,
-                        leadingAction: widget.leadingAction,
                       ),
                     ),
                   ),
@@ -571,7 +565,12 @@ class _PluginSourceHomeBodyState extends State<PluginSourceHomeBody> {
                   )
                 else
                   SliverPadding(
-                    padding: const EdgeInsets.symmetric(horizontal: homeGutter),
+                    padding: EdgeInsets.fromLTRB(
+                      homeGutter,
+                      widget.hasHomeToolbar ? 8 : 0,
+                      homeGutter,
+                      0,
+                    ),
                     sliver: SliverGrid(
                       gridDelegate: homeShelfDelegate(context, gridWidth),
                       delegate: SliverChildBuilderDelegate((context, index) {
@@ -622,12 +621,10 @@ class _PluginSourceBanner extends StatelessWidget {
   const _PluginSourceBanner({
     required this.plugin,
     required this.hasHomeToolbar,
-    this.leadingAction,
   });
 
   final InstalledPlugin plugin;
   final bool hasHomeToolbar;
-  final Widget? leadingAction;
 
   @override
   Widget build(BuildContext context) {
@@ -651,31 +648,7 @@ class _PluginSourceBanner extends StatelessWidget {
       label: Text(plugin.supportsRankings ? '榜单' : '不支持榜单'),
     );
     if (hasHomeToolbar) {
-      final unavailable = [
-        if (!plugin.supportsSearch) '搜索',
-        if (!plugin.supportsCategories) '分类',
-      ];
-      return Row(
-        children: [
-          if (leadingAction != null)
-            Flexible(child: leadingAction!)
-          else if (unavailable.isNotEmpty)
-            Expanded(
-              child: Text(
-                '当前书源不支持${unavailable.join('、')}',
-                style: Theme.of(
-                  context,
-                ).textTheme.bodySmall?.copyWith(color: palette.muted),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            )
-          else
-            const Spacer(),
-          if (leadingAction != null) const Spacer(),
-          rankings,
-        ],
-      );
+      return const SizedBox.shrink();
     }
     final caps = plugin.capabilityLabels.join(' / ');
     return Container(
