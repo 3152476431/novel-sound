@@ -16,18 +16,15 @@ import '../widgets/home/home_media_card.dart';
 import '../widgets/home/home_shelf.dart';
 import '../widgets/home/home_skeleton.dart';
 import '../widgets/plugin_capability_degraded.dart';
-import '../widgets/plugin_source_unavailable_view.dart';
+import 'drama_page.dart';
 import 'legado_book_pages.dart';
 import 'plugin_novel_pages.dart';
 import 'search_page.dart';
 
-/// Unified search entry point shared by HomePage, LibraryPage, Desktop title
-/// bar, and desktop video chrome. Enforces strict book-source separation:
-/// - Active Legado source -> [LegadoSearchPage]
-/// - Effective active WASM plugin -> [PluginNovelSearchPage] or degraded view
-/// - Strict separation + no available source -> [PluginSourceUnavailableView]
-///   (never silently falls back to direct [SearchPage])
-/// - Legacy non-separated test mode -> [SearchPage]
+bool get usingDefaultBookSource =>
+    LegadoSourceStore.instance.activeSource == null &&
+    PluginManager.instance.activePlugin == null;
+
 Future<void> openBookSourceSearch(
   BuildContext context, {
   String initialQuery = '',
@@ -46,39 +43,13 @@ Future<void> openBookSourceSearch(
     );
     return;
   }
-  final active = PluginManager.instance.effectiveActivePlugin;
+  final active = PluginManager.instance.activePlugin;
   if (active != null) {
     await nav.push<void>(
       MaterialPageRoute<void>(
         builder: (_) => active.supportsSearch
             ? PluginNovelSearchPage(plugin: active, initialQuery: initialQuery)
             : PluginSourceSearchDegradedPage(plugin: active),
-      ),
-    );
-    return;
-  }
-  if (PluginManager.instance.sourceSeparationEnabled) {
-    await nav.push<void>(
-      MaterialPageRoute<void>(
-        builder: (routeCtx) => Scaffold(
-          appBar: AppBar(title: const Text('搜索')),
-          body: PluginSourceUnavailableView(
-            featureLabel: '搜索',
-            onRecovered: (plugin) {
-              Navigator.pushReplacement<void, void>(
-                routeCtx,
-                MaterialPageRoute<void>(
-                  builder: (_) => plugin.supportsSearch
-                      ? PluginNovelSearchPage(
-                          plugin: plugin,
-                          initialQuery: initialQuery,
-                        )
-                      : PluginSourceSearchDegradedPage(plugin: plugin),
-                ),
-              );
-            },
-          ),
-        ),
       ),
     );
     return;
@@ -1040,47 +1011,34 @@ class _PluginSourceRankPageState extends State<PluginSourceRankPage> {
   }
 }
 
-/// Drama bottom-nav tab powered strictly by the active WASM book source plugin
-/// (never directly calling Fanqie drama content APIs).
-class PluginDramaTabPage extends StatefulWidget {
+class PluginDramaTabPage extends StatelessWidget {
   const PluginDramaTabPage({super.key});
 
   @override
-  State<PluginDramaTabPage> createState() => _PluginDramaTabPageState();
-}
-
-class _PluginDramaTabPageState extends State<PluginDramaTabPage> {
-  @override
-  void initState() {
-    super.initState();
-    PluginManager.instance.init();
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final palette = HomePalette.of(context);
-    return Scaffold(
-      backgroundColor: palette.canvas,
-      body: SafeArea(
-        bottom: false,
-        child: ListenableBuilder(
-          listenable: PluginManager.instance,
-          builder: (context, _) {
-            final plugin = PluginManager.instance.effectiveActivePlugin;
-            if (plugin == null) {
-              return const PluginSourceUnavailableView(
-                featureLabel: '短剧频道',
-                reserveBottomDockClearance: true,
-              );
-            }
-            return PluginSourceHomeBody(
-              plugin: plugin,
-              initialChannelId: 'drama',
-              showChannelStrip: false,
-            );
-          },
-        ),
-      ),
+    return ListenableBuilder(
+      listenable: Listenable.merge([
+        PluginManager.instance,
+        LegadoSourceStore.instance,
+      ]),
+      builder: (context, _) {
+        final legado = LegadoSourceStore.instance.activeSource;
+        final plugin = PluginManager.instance.activePlugin;
+        if (legado == null && plugin == null) return const DramaPage();
+        return Scaffold(
+          backgroundColor: HomePalette.of(context).canvas,
+          body: SafeArea(
+            bottom: false,
+            child: legado != null
+                ? LegadoSourceHomeBody(source: legado)
+                : PluginSourceHomeBody(
+                    plugin: plugin!,
+                    initialChannelId: 'drama',
+                    showChannelStrip: false,
+                  ),
+          ),
+        );
+      },
     );
   }
 }
