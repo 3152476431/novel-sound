@@ -495,12 +495,14 @@ class PluginCategoryItem {
     required this.name,
     this.count = 0,
     this.cover = '',
+    this.group = '',
   });
 
   final String id;
   final String name;
   final int count;
   final String cover;
+  final String group;
 
   static PluginCategoryItem fromJson(Map<String, dynamic> j) =>
       PluginCategoryItem(
@@ -508,6 +510,9 @@ class PluginCategoryItem {
         name: (j['name'] ?? j['title'] ?? '').toString(),
         count: (j['count'] as num?)?.toInt() ?? 0,
         cover: (j['cover'] ?? '').toString(),
+        group: (j['group'] ?? j['dimension'] ?? j['dim'] ?? '')
+            .toString()
+            .trim(),
       );
 }
 

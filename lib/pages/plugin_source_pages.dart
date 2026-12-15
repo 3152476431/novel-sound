@@ -10,6 +10,7 @@ import '../services/plugin_manager.dart';
 import '../services/plugin_media_router.dart';
 import '../widgets/book_source_error.dart';
 import '../widgets/book_source_switcher.dart';
+import '../widgets/category/category_dim_rail.dart';
 import '../widgets/home/classic_home_rank_rail.dart';
 import '../widgets/home/home_archive.dart';
 import '../widgets/home/home_design.dart';
@@ -761,12 +762,50 @@ class _PluginSourceBanner extends StatelessWidget {
   }
 }
 
+const _pluginCategoryTabs = <({String label, int value})>[
+  (label: '男生', value: 1),
+  (label: '女生', value: 2),
+  (label: '有声书', value: 3),
+  (label: '出版', value: 4),
+  (label: '短剧', value: 6),
+  (label: '漫画', value: 5),
+];
+
+const _pluginCategoryDimensions = ['热门标签', '主题', '角色', '情节'];
+const _pluginCategoryCollapsedCount = 30;
+const _pluginCategoryTargetChipWidth = 170.0;
+
+int _pluginCategoryColumnsFor(double contentWidth) =>
+    (contentWidth / _pluginCategoryTargetChipWidth).floor().clamp(3, 10);
+
+class _PluginCategorySection {
+  const _PluginCategorySection(this.title, this.items);
+
+  final String title;
+  final List<PluginCategoryItem> items;
+}
+
 /// Category page routed from HomePage when a plugin book source is active.
-/// Uses a clean responsive category tile grid matching the built-in style.
+/// The plugin data path remains intact while its surface follows v1.0.207.
 class PluginSourceCategoryPage extends StatefulWidget {
-  const PluginSourceCategoryPage({super.key, required this.plugin});
+  const PluginSourceCategoryPage({
+    super.key,
+    required this.plugin,
+    this.loader,
+    this.searchLoader,
+  });
 
   final InstalledPlugin plugin;
+  final Future<List<PluginCategoryItem>> Function(
+    InstalledPlugin plugin,
+    int tab,
+  )?
+  loader;
+  final Future<List<PluginDiscoverItem>> Function(
+    InstalledPlugin plugin,
+    String query,
+  )?
+  searchLoader;
 
   @override
   State<PluginSourceCategoryPage> createState() =>
@@ -776,42 +815,96 @@ class PluginSourceCategoryPage extends StatefulWidget {
 class _PluginSourceCategoryPageState extends State<PluginSourceCategoryPage> {
   static final Map<String, List<PluginCategoryItem>> _categoryCache = {};
 
-  List<PluginCategoryItem> _categories = const [];
+  List<_PluginCategorySection> _sections = const [];
   bool _loading = false;
   Object? _error;
+  int _tabValue = 1;
+  int _selected = 0;
+  int _columns = 3;
+  int _loadGeneration = 0;
+  bool _programmaticScroll = false;
+  final Set<int> _expanded = <int>{};
+  final ScrollController _scroll = ScrollController();
 
-  String get _cacheKey => '${widget.plugin.id}@${widget.plugin.version}';
+  String _cacheKey(int tab) =>
+      '${widget.plugin.id}@${widget.plugin.version}::$tab';
 
   @override
   void initState() {
     super.initState();
+    _scroll.addListener(_onScroll);
     if (widget.plugin.supportsCategories) {
-      final cached = _categoryCache[_cacheKey];
+      final cached = _categoryCache[_cacheKey(_tabValue)];
       if (cached != null && cached.isNotEmpty) {
-        _categories = cached;
+        _sections = _sectionsFor(cached);
       } else {
-        _load();
+        unawaited(_load());
       }
     }
   }
 
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  static List<_PluginCategorySection> _sectionsFor(
+    List<PluginCategoryItem> items,
+  ) {
+    if (items.isEmpty) return const [];
+    final sections = <_PluginCategorySection>[
+      _PluginCategorySection('热门标签', items),
+    ];
+    for (final dimension in _pluginCategoryDimensions.skip(1)) {
+      final matching = items
+          .where((item) => _matchesDimension(item.group, dimension))
+          .toList(growable: false);
+      if (matching.isNotEmpty) {
+        sections.add(_PluginCategorySection(dimension, matching));
+      }
+    }
+    return sections;
+  }
+
+  static bool _matchesDimension(String group, String dimension) {
+    final value = group.trim().toLowerCase();
+    if (value.isEmpty) return false;
+    final aliases = switch (dimension) {
+      '主题' => const {'主题', 'theme', '1048576'},
+      '角色' => const {'角色', 'role', '3145728'},
+      '情节' => const {'情节', 'plot'},
+      _ => const <String>{},
+    };
+    return aliases.contains(value);
+  }
+
   Future<void> _load() async {
+    final target = _tabValue;
+    final generation = ++_loadGeneration;
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
-      final list = await PluginManager.instance.categories(widget.plugin);
+      final list = widget.loader != null
+          ? await widget.loader!(widget.plugin, target)
+          : await PluginManager.instance.categories(widget.plugin, tab: target);
+      if (!mounted || generation != _loadGeneration) return;
       if (list.isNotEmpty) {
-        _categoryCache[_cacheKey] = list;
+        _categoryCache[_cacheKey(target)] = list;
       }
-      if (!mounted) return;
       setState(() {
-        _categories = list;
+        _sections = _sectionsFor(list);
+        _selected = 0;
+        _expanded.clear();
         _loading = false;
       });
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (_scroll.hasClients) _scroll.jumpTo(0);
+      });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || generation != _loadGeneration) return;
       setState(() {
         _error = e;
         _loading = false;
@@ -819,100 +912,445 @@ class _PluginSourceCategoryPageState extends State<PluginSourceCategoryPage> {
     }
   }
 
+  void _selectTab(int tab) {
+    if (_tabValue == tab) return;
+    _tabValue = tab;
+    _loadGeneration++;
+    final cached = _categoryCache[_cacheKey(tab)];
+    if (cached != null && cached.isNotEmpty) {
+      setState(() {
+        _sections = _sectionsFor(cached);
+        _selected = 0;
+        _expanded.clear();
+        _error = null;
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (_scroll.hasClients) _scroll.jumpTo(0);
+      });
+      return;
+    }
+    unawaited(_load());
+  }
+
+  double _sectionHeight(int index) {
+    final section = _sections[index];
+    final visible = _expanded.contains(index)
+        ? section.items.length
+        : section.items.length.clamp(0, _pluginCategoryCollapsedCount);
+    final rows = (visible / _columns).ceil();
+    return 16 + 24 + rows * 40.0;
+  }
+
+  double _sectionOffset(int index) {
+    var offset = 0.0;
+    for (var sectionIndex = 0; sectionIndex < index; sectionIndex++) {
+      offset += _sectionHeight(sectionIndex);
+    }
+    return offset;
+  }
+
+  void _onScroll() {
+    if (_programmaticScroll || _sections.isEmpty) return;
+    var selected = 0;
+    for (
+      var sectionIndex = 0;
+      sectionIndex < _sections.length;
+      sectionIndex++
+    ) {
+      if (_sectionOffset(sectionIndex) <= _scroll.offset + 1) {
+        selected = sectionIndex;
+      }
+    }
+    if (selected != _selected) setState(() => _selected = selected);
+  }
+
+  void _scrollToSection(int index) {
+    if (!_scroll.hasClients || index >= _sections.length) return;
+    setState(() => _selected = index);
+    final target = _sectionOffset(
+      index,
+    ).clamp(0.0, _scroll.position.maxScrollExtent).toDouble();
+    _programmaticScroll = true;
+    _scroll
+        .animateTo(
+          target,
+          duration: const Duration(milliseconds: 300),
+          curve: Curves.ease,
+        )
+        .whenComplete(() {
+          _programmaticScroll = false;
+          if (mounted && _selected != index) setState(() => _selected = index);
+        });
+  }
+
+  void _toggleSection(int index) {
+    setState(() {
+      if (!_expanded.remove(index)) _expanded.add(index);
+    });
+  }
+
+  void _openSearch({String query = ''}) {
+    if (!widget.plugin.supportsSearch) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('当前书源「${widget.plugin.name}」未声明「搜索」能力')),
+      );
+      return;
+    }
+    Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => PluginNovelSearchPage(
+          plugin: widget.plugin,
+          initialQuery: query,
+          searchLoader: widget.searchLoader,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final palette = HomePalette.of(context);
     return Scaffold(
       backgroundColor: palette.canvas,
-      appBar: AppBar(title: Text('${widget.plugin.name} · 分类')),
-      body: !widget.plugin.supportsCategories
-          ? PluginCapabilityDegradedView(
-              plugin: widget.plugin,
-              capabilityLabel: '分类',
-              onSwitchSource: () => showBookSourceSwitcherSheet(context),
-            )
-          : _loading
-          ? const Center(child: CircularProgressIndicator())
-          : _error != null
-          ? BookSourceError(title: '未能打开分类', error: _error!, onRetry: _load)
-          : LayoutBuilder(
-              builder: (context, constraints) {
-                final cols = constraints.maxWidth >= 900
-                    ? 5
-                    : (constraints.maxWidth >= 600 ? 4 : 3);
-                return GridView.builder(
-                  padding: const EdgeInsets.all(homeGutter),
-                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: cols,
-                    mainAxisSpacing: 10,
-                    crossAxisSpacing: 10,
-                    childAspectRatio: 2.35,
-                  ),
-                  itemCount: _categories.length,
-                  itemBuilder: (_, index) {
-                    final cat = _categories[index];
-                    return Material(
-                      color: palette.surface,
-                      borderRadius: BorderRadius.circular(10),
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(10),
-                        onTap: () {
-                          if (!widget.plugin.supportsSearch) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(
-                                  '当前书源「${widget.plugin.name}」未声明「搜索」能力',
-                                ),
-                              ),
-                            );
-                            return;
-                          }
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute<void>(
-                              builder: (_) => PluginNovelSearchPage(
-                                plugin: widget.plugin,
-                                initialQuery: cat.name,
-                              ),
-                            ),
-                          );
-                        },
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10),
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: palette.line),
-                          ),
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Text(
-                                cat.name,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 13.5,
-                                  fontWeight: FontWeight.w600,
-                                  color: palette.ink,
-                                ),
-                              ),
-                              if (cat.count > 0)
-                                Text(
-                                  '${cat.count} 本',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    color: palette.muted,
-                                  ),
-                                ),
-                            ],
+      body: SafeArea(
+        bottom: false,
+        child: Column(
+          children: [
+            _PluginCategoryTopBar(
+              selected: _tabValue,
+              onSelect: _selectTab,
+              onBack: () => Navigator.maybePop(context),
+              onSearch: _openSearch,
+            ),
+            if (!widget.plugin.supportsCategories)
+              Expanded(
+                child: PluginCapabilityDegradedView(
+                  plugin: widget.plugin,
+                  capabilityLabel: '分类',
+                  onSwitchSource: () => showBookSourceSwitcherSheet(context),
+                ),
+              )
+            else if (_loading)
+              const Expanded(child: Center(child: CircularProgressIndicator()))
+            else if (_error != null)
+              Expanded(
+                child: BookSourceError(
+                  title: '未能打开分类',
+                  error: _error!,
+                  onRetry: _load,
+                ),
+              )
+            else
+              Expanded(
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    _columns = _pluginCategoryColumnsFor(
+                      constraints.maxWidth - categoryDimRailWidth - 32,
+                    );
+                    return Row(
+                      children: [
+                        CategoryDimRail(
+                          titles: [
+                            for (final section in _sections) section.title,
+                          ],
+                          selectedIndex: _selected,
+                          onSelect: _scrollToSection,
+                        ),
+                        Expanded(
+                          child: _PluginCategorySectionList(
+                            sections: _sections,
+                            columns: _columns,
+                            controller: _scroll,
+                            expanded: _expanded,
+                            onToggle: _toggleSection,
+                            onTap: (item) => _openSearch(query: item.name),
                           ),
                         ),
-                      ),
+                      ],
                     );
                   },
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _PluginCategoryTopBar extends StatelessWidget {
+  const _PluginCategoryTopBar({
+    required this.selected,
+    required this.onSelect,
+    required this.onBack,
+    required this.onSearch,
+  });
+
+  final int selected;
+  final ValueChanged<int> onSelect;
+  final VoidCallback onBack;
+  final VoidCallback onSearch;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = HomePalette.of(context);
+    return SizedBox(
+      height: 48,
+      child: Row(
+        children: [
+          IconButton(
+            key: const Key('plugin_category_back'),
+            icon: Icon(Icons.chevron_left, color: palette.ink),
+            onPressed: onBack,
+          ),
+          Expanded(
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.only(right: 8),
+              itemCount: _pluginCategoryTabs.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 24),
+              itemBuilder: (context, index) {
+                final tab = _pluginCategoryTabs[index];
+                final isSelected = tab.value == selected;
+                return GestureDetector(
+                  key: ValueKey('plugin_category_tab_${tab.value}'),
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => onSelect(tab.value),
+                  child: Center(
+                    child: Text(
+                      tab.label,
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: isSelected
+                            ? FontWeight.w700
+                            : FontWeight.w400,
+                        color: isSelected
+                            ? palette.ink
+                            : (palette.eink
+                                  ? palette.ink
+                                  : const Color(0xFF8C8C8C)),
+                      ),
+                    ),
+                  ),
                 );
               },
             ),
+          ),
+          IconButton(
+            key: const Key('plugin_category_search'),
+            icon: Icon(Icons.search, size: 20, color: palette.ink),
+            tooltip: '搜索',
+            onPressed: onSearch,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PluginCategorySectionList extends StatelessWidget {
+  const _PluginCategorySectionList({
+    required this.sections,
+    required this.columns,
+    required this.controller,
+    required this.expanded,
+    required this.onToggle,
+    required this.onTap,
+  });
+
+  final List<_PluginCategorySection> sections;
+  final int columns;
+  final ScrollController controller;
+  final Set<int> expanded;
+  final ValueChanged<int> onToggle;
+  final ValueChanged<PluginCategoryItem> onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = HomePalette.of(context);
+    return Container(
+      decoration: BoxDecoration(
+        color: palette.canvas,
+        borderRadius: const BorderRadius.horizontal(left: Radius.circular(12)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: sections.isEmpty
+          ? Center(
+              child: Text('分类暂时没有内容', style: TextStyle(color: palette.muted)),
+            )
+          : ListView.builder(
+              key: const ValueKey('plugin_category_tile_list'),
+              controller: controller,
+              padding: EdgeInsets.fromLTRB(
+                16,
+                0,
+                16,
+                16 + MediaQuery.paddingOf(context).bottom,
+              ),
+              itemCount: sections.length,
+              itemBuilder: (context, index) => _PluginCategorySectionView(
+                section: sections[index],
+                sectionIndex: index,
+                columns: columns,
+                isExpanded: expanded.contains(index),
+                onToggle: () => onToggle(index),
+                onTap: onTap,
+              ),
+            ),
+    );
+  }
+}
+
+class _PluginCategorySectionView extends StatelessWidget {
+  const _PluginCategorySectionView({
+    required this.section,
+    required this.sectionIndex,
+    required this.columns,
+    required this.isExpanded,
+    required this.onToggle,
+    required this.onTap,
+  });
+
+  final _PluginCategorySection section;
+  final int sectionIndex;
+  final int columns;
+  final bool isExpanded;
+  final VoidCallback onToggle;
+  final ValueChanged<PluginCategoryItem> onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final collapsible = section.items.length > _pluginCategoryCollapsedCount;
+    final visible = collapsible && !isExpanded
+        ? section.items.take(_pluginCategoryCollapsedCount).toList()
+        : section.items;
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(top: 16),
+          child: SizedBox(
+            height: 24,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  section.title,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: HomePalette.of(context).muted,
+                  ),
+                ),
+                if (collapsible)
+                  GestureDetector(
+                    key: ValueKey('plugin_category_expand_$sectionIndex'),
+                    behavior: HitTestBehavior.opaque,
+                    onTap: onToggle,
+                    child: Text(
+                      isExpanded ? '收起' : '展开',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: HomePalette.of(context).muted,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+        for (var start = 0; start < visible.length; start += columns)
+          _PluginCategoryChipRow(
+            items: visible.sublist(
+              start,
+              (start + columns).clamp(0, visible.length),
+            ),
+            columns: columns,
+            onTap: onTap,
+          ),
+      ],
+    );
+  }
+}
+
+class _PluginCategoryChipRow extends StatelessWidget {
+  const _PluginCategoryChipRow({
+    required this.items,
+    required this.columns,
+    required this.onTap,
+  });
+
+  final List<PluginCategoryItem> items;
+  final int columns;
+  final ValueChanged<PluginCategoryItem> onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final cells = <Widget>[];
+    for (var index = 0; index < columns; index++) {
+      if (index > 0) cells.add(const SizedBox(width: 7));
+      cells.add(
+        Expanded(
+          child: index < items.length
+              ? _PluginCategoryChip(
+                  item: items[index],
+                  onTap: () => onTap(items[index]),
+                )
+              : const SizedBox(),
+        ),
+      );
+    }
+    return Row(children: cells);
+  }
+}
+
+class _PluginCategoryChip extends StatelessWidget {
+  const _PluginCategoryChip({required this.item, required this.onTap});
+
+  final PluginCategoryItem item;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = HomePalette.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(top: 6, bottom: 4),
+      child: HomePressable(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(6),
+        semanticLabel: '搜索${item.name}分类',
+        child: Container(
+          key: ValueKey('plugin_category_tile_${item.id}_${item.name}'),
+          height: 30,
+          decoration: BoxDecoration(
+            color: palette.eink
+                ? Colors.white
+                : (palette.dark ? palette.soft : const Color(0xFFECECEC)),
+            borderRadius: BorderRadius.circular(6),
+            border: palette.eink ? Border.all(color: palette.line) : null,
+          ),
+          alignment: Alignment.center,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Flexible(
+                child: Text(
+                  item.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 14, color: palette.ink),
+                ),
+              ),
+              if (item.count > 0) ...[
+                const SizedBox(width: 4),
+                Text(
+                  '${item.count} 本',
+                  style: TextStyle(fontSize: 11, color: palette.muted),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
