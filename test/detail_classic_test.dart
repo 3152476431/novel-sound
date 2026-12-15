@@ -1,6 +1,10 @@
 import 'dart:io';
+import 'dart:convert';
+import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -10,6 +14,7 @@ import 'package:fqapp/models/media_item.dart';
 import 'package:fqapp/pages/ai_reading/settings/ai_book_settings_page.dart';
 import 'package:fqapp/pages/audio_page.dart';
 import 'package:fqapp/pages/detail_page.dart';
+import 'package:fqapp/pages/drama_download_sheet.dart';
 import 'package:fqapp/pages/reader_page.dart';
 import 'package:fqapp/services/app_theme.dart';
 import 'package:fqapp/services/app_theme_style.dart';
@@ -18,6 +23,7 @@ import 'package:fqapp/services/chapter_text_formatter.dart';
 import 'package:fqapp/services/shelf_store.dart';
 import 'package:fqapp/widgets/app_ui/app_ui_scope.dart';
 import 'package:fqapp/widgets/detail/classic_detail_read_bar.dart';
+import 'package:fqapp/widgets/drama_batch_download_button.dart';
 import 'package:fqapp/widgets/detail/detail_chapter_row.dart';
 import 'package:fqapp/widgets/detail/detail_cover_tile.dart';
 import 'package:fqapp/widgets/home/home_design.dart';
@@ -30,6 +36,9 @@ import 'package:fqapp/widgets/wenku/wenku_ui.dart';
 
 import 'support/fakes.dart';
 
+const _captureClassicDetail = bool.fromEnvironment('FQAPP_CAPTURE_LAYOUT');
+const _classicDetailCaptureKey = Key('classic-detail-capture');
+
 /// Classic 详情 (PR #292 task D) against the one live `DetailPage`.
 ///
 /// The page keeps a single `_DetailPageState`, so these tests drive the same
@@ -38,6 +47,25 @@ import 'support/fakes.dart';
 /// sheet, 评论, 入架, 下载, and the kind-specific primary label.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(() async {
+    if (!_captureClassicDetail) return;
+    final fonts =
+        jsonDecode(await rootBundle.loadString('FontManifest.json')) as List;
+    for (final family in fonts) {
+      final loader = FontLoader(family['family'] as String);
+      for (final font in family['fonts'] as List) {
+        loader.addFont(rootBundle.load(font['asset'] as String));
+      }
+      await loader.load();
+    }
+    final windowsChineseFont = File(r'C:\Windows\Fonts\msyh.ttc');
+    if (windowsChineseFont.existsSync()) {
+      await (FontLoader('DetailScreenshotQA')..addFont(
+            windowsChineseFont.readAsBytes().then(ByteData.sublistView),
+          ))
+          .load();
+    }
+  });
   late Directory hiveDirectory;
 
   setUp(() async {
@@ -319,7 +347,14 @@ void main() {
         kind: 'video',
         label: '开始观看',
         listen: false,
-        download: false,
+        download: true,
+        action: '开始观看',
+      ),
+      (
+        kind: 'manju',
+        label: '开始观看',
+        listen: false,
+        download: true,
         action: '开始观看',
       ),
     ]) {
@@ -346,6 +381,7 @@ void main() {
         expect(find.text('全部目录 ›'), findsOneWidget);
         expect(find.text('查看现有章节 ›'), findsNothing);
         if (media.kind == 'video') {
+          expect(find.byType(DramaBatchDownloadButton), findsNothing);
           await tester.pumpWidget(const SizedBox.shrink());
           final partialStore = await _pumpClassic(
             tester,
@@ -370,6 +406,105 @@ void main() {
         }
       });
     }
+
+    testWidgets('短剧下载入口在底栏并打开批量选集弹窗', (tester) async {
+      final store = await _pumpClassic(tester, item: _item('video'));
+      addTearDown(store.dispose);
+
+      final download = find.byKey(const Key('detail_action_下载'));
+      final watch = find.byKey(const Key('detail_read_button'));
+      expect(download, findsOneWidget);
+      expect(find.byType(DramaBatchDownloadButton), findsNothing);
+      expect(
+        tester.getTopLeft(download).dx,
+        lessThan(tester.getTopLeft(watch).dx),
+      );
+      expect(
+        tester
+            .widget<ClassicDetailReadBar>(find.byType(ClassicDetailReadBar))
+            .label,
+        '开始观看',
+      );
+      expect(download.hitTestable(), findsOneWidget);
+      expect(watch.hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      if (_captureClassicDetail) {
+        await tester.runAsync(() async {
+          final boundary = tester.renderObject<RenderRepaintBoundary>(
+            find.byKey(_classicDetailCaptureKey),
+          );
+          final image = await boundary.toImage(pixelRatio: 1);
+          try {
+            final bytes = await image.toByteData(
+              format: ui.ImageByteFormat.png,
+            );
+            final file = File(
+              'build/review-740/detail-download-bottom-bar.png',
+            );
+            await file.parent.create(recursive: true);
+            await file.writeAsBytes(bytes!.buffer.asUint8List());
+          } finally {
+            image.dispose();
+          }
+        });
+      }
+
+      await tester.tap(download);
+      await tester.pumpAndSettle();
+      expect(find.byType(DramaDownloadSheet), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('短剧底栏在 320dp 窄屏仍可达', (tester) async {
+      final store = await _pumpClassic(
+        tester,
+        item: _item('video'),
+        size: const Size(320, 560),
+      );
+      addTearDown(store.dispose);
+
+      final download = find.byKey(const Key('detail_action_下载'));
+      final watch = find.byKey(const Key('detail_read_button'));
+      expect(download.hitTestable(), findsOneWidget);
+      expect(watch.hitTestable(), findsOneWidget);
+      expect(
+        tester.getTopLeft(download).dx,
+        lessThan(tester.getTopLeft(watch).dx),
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('档案短剧详情也把批量下载放进播放底栏', (tester) async {
+      final store = await _pumpClassic(tester, item: _item('manju'));
+      addTearDown(store.dispose);
+
+      await store.select(AppThemeStyle.archive);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ClassicDetailReadBar), findsOneWidget);
+      expect(find.byType(DetailArchiveDock), findsNothing);
+      expect(
+        find.byKey(const ValueKey('detail_action_shelf_video')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('detail_action_下载')), findsOneWidget);
+      expect(
+        find.byKey(const Key('detail_action_下载')).hitTestable(),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('detail_read_button')).hitTestable(),
+        findsOneWidget,
+      );
+      expect(find.byType(DramaBatchDownloadButton), findsNothing);
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(find.byKey(const Key('detail_action_下载')));
+      await tester.pumpAndSettle();
+      expect(find.byType(DramaDownloadSheet), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
   });
 
   group('classic detail appearance', () {
@@ -808,13 +943,28 @@ Widget _host({
   List<NavigatorObserver> observers = const [],
 }) => ValueListenableBuilder<AppThemeStyle>(
   valueListenable: store,
-  builder: (context, style, _) => MaterialApp(
-    navigatorObservers: observers,
-    theme: AppTheme.createTheme(brightness, style: style),
-    builder: (context, child) =>
-        AppUiScope(store: store, child: child ?? const SizedBox.shrink()),
-    home: home,
-  ),
+  builder: (context, style, _) {
+    final baseTheme = AppTheme.createTheme(brightness, style: style);
+    final theme = _captureClassicDetail
+        ? baseTheme.copyWith(
+            textTheme: baseTheme.textTheme.apply(
+              fontFamily: 'DetailScreenshotQA',
+            ),
+            primaryTextTheme: baseTheme.primaryTextTheme.apply(
+              fontFamily: 'DetailScreenshotQA',
+            ),
+          )
+        : baseTheme;
+    return MaterialApp(
+      navigatorObservers: observers,
+      theme: theme,
+      builder: (context, child) =>
+          AppUiScope(store: store, child: child ?? const SizedBox.shrink()),
+      home: _captureClassicDetail
+          ? RepaintBoundary(key: _classicDetailCaptureKey, child: home)
+          : home,
+    );
+  },
 );
 
 Future<AppThemeStyleStore> _pumpClassic(

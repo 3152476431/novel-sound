@@ -50,7 +50,6 @@ import '../widgets/detail/detail_reviews_sheet.dart';
 import '../widgets/detail/detail_sections.dart';
 import '../widgets/detail/detail_states.dart';
 import '../widgets/detail/detail_style.dart';
-import '../widgets/drama_batch_download_button.dart';
 import '../widgets/home/home_design.dart';
 import '../widgets/home/home_media_card.dart';
 import '../widgets/home/home_shelf.dart';
@@ -785,6 +784,15 @@ class _DetailPageState extends State<DetailPage> {
         ),
       ),
       actions: [
+        if (_isVideo)
+          GlassIconButton(
+            key: const ValueKey('detail_action_shelf_video'),
+            icon: _inShelf
+                ? CupertinoIcons.bookmark_fill
+                : CupertinoIcons.bookmark,
+            label: _shelfLabel,
+            onPressed: _supported && !_loading ? _toggleShelf : null,
+          ),
         if (_isBook && _allChapters.isNotEmpty && constraints.maxWidth >= 360)
           GlassIconButton(
             key: const Key('detail_action_ai'),
@@ -845,11 +853,20 @@ class _DetailPageState extends State<DetailPage> {
   Widget _phoneBody(BuildContext context) {
     final safe = MediaQuery.paddingOf(context);
     final edge = MediaQuery.sizeOf(context).width >= 700 ? 40.0 : 24.0;
-    final geometry = glassActionDockGeometry(
-      context,
-      primary: _readBarLabel,
-      secondary: _shelfLabel,
-    );
+    final geometry = _isVideo
+        ? (
+            stacked: false,
+            height: DockLayout.heightOf(context),
+            extent:
+                DockLayout.heightOf(context) +
+                DockLayout.bottomPaddingOf(context, viewPadding: true) +
+                12,
+          )
+        : glassActionDockGeometry(
+            context,
+            primary: _readBarLabel,
+            secondary: _shelfLabel,
+          );
     final entries = !_loading && _supported
         ? detailArchiveContents(
             chapters: _allChapters,
@@ -917,28 +934,47 @@ class _DetailPageState extends State<DetailPage> {
               DockLayout.actionSideInset + safe.left,
               0,
               DockLayout.actionSideInset + safe.right,
-              DockLayout.bottomPaddingOf(context, viewPadding: true),
+              _isVideo
+                  ? 0
+                  : DockLayout.bottomPaddingOf(context, viewPadding: true),
             ),
             child: ConstrainedBox(
               constraints: const BoxConstraints(
                 maxWidth: DockLayout.actionMaxWidth,
               ),
-              child: ValueListenableBuilder<int>(
-                valueListenable: ShelfStore.instance.listenable,
-                builder: (context, _, _) => DetailArchiveDock(
-                  primaryLabel: _readBarLabel,
-                  primaryIcon: CupertinoIcons.play_fill,
-                  onPrimary: _supported && !_loading && _allChapters.isNotEmpty
-                      ? _openLastPosition
-                      : null,
-                  primaryLoading: _opening,
-                  secondaryLabel: _shelfLabel,
-                  secondaryIcon: _inShelf
-                      ? CupertinoIcons.bookmark_fill
-                      : CupertinoIcons.bookmark,
-                  onSecondary: _supported && !_loading ? _toggleShelf : null,
-                ),
-              ),
+              child: _isVideo
+                  ? ClassicDetailReadBar(
+                      label: _readBarLabel,
+                      opening: _opening,
+                      enabled:
+                          _supported && !_loading && _allChapters.isNotEmpty,
+                      actionsEnabled:
+                          _supported &&
+                          supportsVideoPlayback &&
+                          !_loading &&
+                          _allChapters.isNotEmpty,
+                      onRead: () => unawaited(_openLastPosition()),
+                      onDownload: _showDramaDownloadSheet,
+                    )
+                  : ValueListenableBuilder<int>(
+                      valueListenable: ShelfStore.instance.listenable,
+                      builder: (context, _, _) => DetailArchiveDock(
+                        primaryLabel: _readBarLabel,
+                        primaryIcon: CupertinoIcons.play_fill,
+                        onPrimary:
+                            _supported && !_loading && _allChapters.isNotEmpty
+                            ? _openLastPosition
+                            : null,
+                        primaryLoading: _opening,
+                        secondaryLabel: _shelfLabel,
+                        secondaryIcon: _inShelf
+                            ? CupertinoIcons.bookmark_fill
+                            : CupertinoIcons.bookmark,
+                        onSecondary: _supported && !_loading
+                            ? _toggleShelf
+                            : null,
+                      ),
+                    ),
             ),
           ),
         ),
@@ -1038,7 +1074,6 @@ class _DetailPageState extends State<DetailPage> {
             key: contentAnchorKey('directory'),
             child: DetailArchiveContentsHeading(
               countLabel: _directoryCountLabel,
-              downloadAction: _dramaDownloadAction,
               reversed: _catalogueReversed,
               onToggleOrder: _allChapters.length < 2
                   ? null
@@ -1056,14 +1091,15 @@ class _DetailPageState extends State<DetailPage> {
     );
   }
 
-  Widget? get _dramaDownloadAction {
+  void _showDramaDownloadSheet() {
     if (!_isVideo ||
+        !supportsVideoPlayback ||
         _contentId.isEmpty ||
-        !hasDownloadableEpisodes(_allChapters)) {
-      return null;
+        _allChapters.isEmpty) {
+      return;
     }
-    return DramaBatchDownloadButton(
-      onPressed: () => DramaDownloadSheet.show(
+    unawaited(
+      DramaDownloadSheet.show(
         context,
         seriesId: _contentId,
         kind: widget.item.kind,
@@ -1782,7 +1818,6 @@ class _DetailPageState extends State<DetailPage> {
               Row(
                 children: [
                   Expanded(child: _desktopSectionTabs(palette)),
-                  ?_dramaDownloadAction,
                   if (summary.isNotEmpty)
                     Text(
                       summary,
