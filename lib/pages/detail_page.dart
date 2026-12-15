@@ -65,6 +65,8 @@ import 'audio_page.dart';
 import 'author_page.dart';
 import 'cached_book_reader.dart';
 import 'comic_reader_page.dart';
+import 'comic_download_sheet.dart';
+import '../services/comic_downloads.dart';
 import 'drama_download_sheet.dart';
 import 'player_page.dart';
 import 'plugin_novel_pages.dart';
@@ -786,6 +788,21 @@ class _DetailPageState extends State<DetailPage> {
         ),
       ),
       actions: [
+        if (_isManga)
+          Padding(
+            padding: const EdgeInsets.only(right: 10),
+            child: Center(
+              child: ValueListenableBuilder<int>(
+                valueListenable: ShelfStore.instance.listenable,
+                builder: (context, _, _) => DetailShelfPill(
+                  inShelf: _inShelf,
+                  enabled: !_loading && _supported,
+                  onTap: _toggleShelf,
+                  keyName: 'detail_shelf_button',
+                ),
+              ),
+            ),
+          ),
         if (_isVideo || _isAudio)
           ValueListenableBuilder<int>(
             valueListenable: ShelfStore.instance.listenable,
@@ -860,7 +877,7 @@ class _DetailPageState extends State<DetailPage> {
   Widget _phoneBody(BuildContext context) {
     final safe = MediaQuery.paddingOf(context);
     final edge = MediaQuery.sizeOf(context).width >= 700 ? 40.0 : 24.0;
-    final geometry = _isVideo || _isAudio
+    final geometry = _isManga || _isVideo || _isAudio
         ? (
             stacked: false,
             height: DockLayout.heightOf(context),
@@ -941,7 +958,7 @@ class _DetailPageState extends State<DetailPage> {
               DockLayout.actionSideInset + safe.left,
               0,
               DockLayout.actionSideInset + safe.right,
-              _isVideo || _isAudio
+              _isManga || _isVideo || _isAudio
                   ? 0
                   : DockLayout.bottomPaddingOf(context, viewPadding: true),
             ),
@@ -949,7 +966,7 @@ class _DetailPageState extends State<DetailPage> {
               constraints: const BoxConstraints(
                 maxWidth: DockLayout.actionMaxWidth,
               ),
-              child: _isVideo || _isAudio
+              child: _isManga || _isVideo || _isAudio
                   ? ClassicDetailReadBar(
                       label: _readBarLabel,
                       opening: _opening,
@@ -961,7 +978,9 @@ class _DetailPageState extends State<DetailPage> {
                           _allChapters.isNotEmpty &&
                           (!_isVideo || supportsVideoPlayback),
                       onRead: () => unawaited(_openLastPosition()),
-                      onDownload: _isVideo
+                      onDownload: _isManga
+                          ? _showComicDownloadSheet
+                          : _isVideo
                           ? _showDramaDownloadSheet
                           : _isAudio
                           ? _showAudioDownloadSheet
@@ -1086,6 +1105,7 @@ class _DetailPageState extends State<DetailPage> {
             child: DetailArchiveContentsHeading(
               countLabel: _directoryCountLabel,
               reversed: _catalogueReversed,
+              downloadAction: _comicDownloadAction,
               onToggleOrder: _allChapters.length < 2
                   ? null
                   : _toggleCatalogueOrder,
@@ -1099,6 +1119,28 @@ class _DetailPageState extends State<DetailPage> {
             AppText('暂无章节', style: TextStyle(color: scheme.onSurfaceVariant)),
         ],
       ],
+    );
+  }
+
+  Widget? get _comicDownloadAction {
+    if (!_isManga || _contentId.isEmpty || _allChapters.isEmpty) return null;
+    return TextButton.icon(
+      key: const ValueKey('comic-detail-download-button'),
+      onPressed: _showComicDownloadSheet,
+      icon: const Icon(Icons.download_outlined, size: 18),
+      label: const Text('批量缓存'),
+    );
+  }
+
+  void _showComicDownloadSheet() {
+    if (!_isManga || _contentId.isEmpty || _allChapters.isEmpty) return;
+    unawaited(
+      ComicDownloadSheet.show(
+        context,
+        item: widget.item,
+        chapters: _allChapters,
+        currentIndex: _resumeIndex ?? 0,
+      ),
     );
   }
 
@@ -1450,6 +1492,10 @@ class _DetailPageState extends State<DetailPage> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           primary,
+          if (_comicDownloadAction case final action?) ...[
+            const SizedBox(height: 8),
+            action,
+          ],
           if (_isBook) ...[
             const SizedBox(height: 8),
             Row(
@@ -1467,6 +1513,10 @@ class _DetailPageState extends State<DetailPage> {
       mainAxisSize: MainAxisSize.min,
       children: [
         SizedBox(width: 204, child: primary),
+        if (_comicDownloadAction case final action?) ...[
+          const SizedBox(width: 8),
+          action,
+        ],
         if (_isBook) ...[
           const SizedBox(width: 8),
           _desktopWorkspaceListenButton(palette),
@@ -2769,6 +2819,7 @@ class _DetailPageState extends State<DetailPage> {
         startIndex: startIndex,
         // 阅读器内「加入书架」沿用它：书架 key 需要 seriesId/kind 一致（#103）。
         shelfItem: widget.item,
+        downloads: ComicDownloads.instance,
       ),
       _ => ReaderPage(
         bookDetail: _bookDetail,

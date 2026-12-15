@@ -15,6 +15,7 @@ import 'package:fqapp/models/media_item.dart';
 import 'package:fqapp/pages/ai_reading/settings/ai_book_settings_page.dart';
 import 'package:fqapp/pages/audio_page.dart';
 import 'package:fqapp/pages/detail_page.dart';
+import 'package:fqapp/pages/comic_download_sheet.dart';
 import 'package:fqapp/pages/drama_download_sheet.dart';
 import 'package:fqapp/pages/reader_page.dart';
 import 'package:fqapp/services/app_theme.dart';
@@ -235,6 +236,24 @@ void main() {
       expect(find.byKey(const Key('detail_download_cached')), findsOneWidget);
     });
 
+    testWidgets('漫画下载入口在底栏并打开批量选章面板', (tester) async {
+      final store = await _pumpClassic(tester, item: _item('manga'));
+      addTearDown(store.dispose);
+
+      final download = find.byKey(const Key('detail_action_下载'));
+      expect(download.hitTestable(), findsOneWidget);
+      expect(
+        find.byKey(const Key('detail_read_button')).hitTestable(),
+        findsOneWidget,
+      );
+      if (_captureClassicDetail) {
+        await _captureDetailScreenshot(tester, 'detail-download-comic.png');
+      }
+      await tester.tap(download);
+      await tester.pump();
+      expect(find.byType(ComicDownloadSheet), findsOneWidget);
+    });
+
     testWidgets('a running batch shows determinate progress in the bar', (
       tester,
     ) async {
@@ -340,7 +359,7 @@ void main() {
         kind: 'manga',
         label: '开始阅读',
         listen: false,
-        download: false,
+        download: true,
         action: '开始阅读',
       ),
       (
@@ -1110,6 +1129,26 @@ void main() {
         find.byKey(const Key('detail_read_button')),
       );
       expect(primary.onPressed, isNotNull);
+    });
+
+    testWidgets('档案漫画详情在底栏显示下载且保留书架入口', (tester) async {
+      final store = await _pumpClassic(tester, item: _item('manga'));
+      addTearDown(store.dispose);
+      await store.select(AppThemeStyle.archive);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ClassicDetailReadBar), findsOneWidget);
+      expect(find.byType(DetailArchiveDock), findsNothing);
+      expect(find.byKey(const Key('detail_shelf_button')), findsOneWidget);
+      final download = find.byKey(const Key('detail_action_下载'));
+      expect(download.hitTestable(), findsOneWidget);
+      expect(
+        find.byKey(const Key('detail_read_button')).hitTestable(),
+        findsOneWidget,
+      );
+      await tester.tap(download);
+      await tester.pump();
+      expect(find.byType(ComicDownloadSheet), findsOneWidget);
     });
   });
 }

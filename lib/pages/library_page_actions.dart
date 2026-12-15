@@ -801,6 +801,10 @@ mixin _LibraryPageActions on _LibraryPageStateBase {
     final preferences = BookOpenPreferences.instance;
     await preferences.load();
     if (!mounted) return;
+    final offlineOnly =
+        item.kind == 'manga' &&
+        !(await (widget.connectivity ?? currentConnectivity)()).online;
+    if (!mounted) return;
     if ((importedResume || preferences.shelfDirectReader.value) &&
         await openRecentBook(
           context,
@@ -808,6 +812,7 @@ mixin _LibraryPageActions on _LibraryPageStateBase {
           cache: widget.cacheStore,
           readerStore: widget.readerStore,
           directoryLoader: widget.directoryLoader,
+          offlineOnly: offlineOnly,
         )) {
       return;
     }

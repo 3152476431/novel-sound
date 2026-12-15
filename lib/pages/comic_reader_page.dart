@@ -18,6 +18,7 @@ import '../services/comic_page_layout.dart';
 import '../services/fair_memory.dart';
 import '../services/library_store.dart';
 import '../services/chapter_cache_store.dart';
+import '../services/comic_downloads.dart';
 import '../services/media_history_store.dart';
 import '../services/reader_device.dart';
 import '../services/reader_history.dart';
@@ -31,6 +32,7 @@ import '../widgets/comic/comic_directory_sheet.dart';
 import '../widgets/comic/comic_image_viewer.dart';
 import '../widgets/comic/comic_reader_toolbar.dart';
 import '../widgets/comic/comic_reader_viewport.dart';
+import 'comic_download_sheet.dart';
 import '../widgets/home/home_back_button.dart';
 import '../widgets/home/home_design.dart';
 import '../widgets/home/home_feed_states.dart';
@@ -57,6 +59,8 @@ class ComicReaderPage extends StatefulWidget {
   final ReaderStore? readerStore;
   final ComicChapterLoader? chapterLoader;
   final ComicImageProviderFactory? imageProviderFactory;
+  final ComicDownloads? downloads;
+  final bool offlineOnly;
 
   /// 目录缓存，供「最近阅读/书架」下次直接续读漫画用。
   ///
@@ -78,6 +82,8 @@ class ComicReaderPage extends StatefulWidget {
     this.readerStore,
     this.chapterLoader,
     this.imageProviderFactory,
+    this.downloads,
+    this.offlineOnly = false,
     this.cache,
     this.shelfItem,
   });
