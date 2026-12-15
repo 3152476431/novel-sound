@@ -15,7 +15,7 @@ extension _ComicReaderSession on _ComicReaderPageState {
           ComicReadingMode.parse(preferences.get(_comicModeKey)) ??
           ComicReadingMode.inherit;
       if (ReaderDevice.supportsOrientation) {
-        _menuSettings = await ReaderMenuSettings.load();
+        _menuSettings = ReaderMenuSettings.fromPreferences(preferences);
         if (mounted) _syncOrientation();
       }
     } catch (_) {
