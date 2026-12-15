@@ -4,12 +4,56 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 
 import '../models/fanqie_library_capture.dart';
+import '../models/fanqie_library_import.dart';
 import 'api_client.dart';
 import 'backend_transport.dart';
 
+typedef FanqieLibraryResourceLoader =
+    Future<Map<String, dynamic>> Function({
+      required String cookie,
+      required String resource,
+      String? deviceId,
+      int offset,
+      int bookType,
+      List<String> bookIds,
+      String? folderId,
+    });
+
+typedef FanqieBookMetadataLoader =
+    Future<Map<String, dynamic>> Function(String bookId);
+
+Future<Map<String, dynamic>> _loadLibraryResource({
+  required String cookie,
+  required String resource,
+  String? deviceId,
+  int offset = 0,
+  int bookType = 0,
+  List<String> bookIds = const [],
+  String? folderId,
+}) => ApiClient.instance.fanqieLibraryResource(
+  cookie: cookie,
+  resource: resource,
+  deviceId: deviceId,
+  offset: offset,
+  bookType: bookType,
+  bookIds: bookIds,
+  folderId: folderId,
+);
+
 class FanqieLibraryCaptureService {
+  FanqieLibraryCaptureService({
+    FanqieLibraryResourceLoader? resourceLoader,
+    FanqieBookMetadataLoader? metadataLoader,
+    this.responseLimit = 2000,
+  }) : _resourceLoader = resourceLoader ?? _loadLibraryResource,
+       _metadataLoader =
+           metadataLoader ?? ApiClient.instance.fanqieBookMetadata;
+
   static const _account = AppMethodChannel('fqapp/fanqie_account');
   static const _files = AppMethodChannel('fqapp/library_backup');
+  final FanqieLibraryResourceLoader _resourceLoader;
+  final FanqieBookMetadataLoader _metadataLoader;
+  final int responseLimit;
 
   Future<FanqieLibraryCapture?> collect(
     BackendRequest request,
@@ -22,7 +66,14 @@ class FanqieLibraryCaptureService {
       'eink': eink,
     });
     if (cookie == null || cookie.isEmpty) return null;
-    final run = _Collection(cookie, request, progress);
+    final run = _Collection(
+      cookie,
+      request,
+      progress,
+      _resourceLoader,
+      _metadataLoader,
+      responseLimit,
+    );
     return ApiClient.instance.withCancellation(request, run.collect);
   }
 
@@ -54,7 +105,14 @@ class FanqieLibraryCaptureService {
     void Function(String) progress,
   ) => ApiClient.instance.withCancellation(
     request,
-    () => _Collection('', request, progress).resumeMetadata(capture),
+    () => _Collection(
+      '',
+      request,
+      progress,
+      _resourceLoader,
+      _metadataLoader,
+      responseLimit,
+    ).resumeMetadata(capture),
   );
 }
 
@@ -68,10 +126,22 @@ class _CaptureStorage implements Exception {}
 class _IdentityChanged implements Exception {}
 
 class _Collection {
-  _Collection(this.cookie, this.request, this.progress);
+  _Collection(
+    this.cookie,
+    this.request,
+    this.progress,
+    this.resourceLoader,
+    this.metadataLoader,
+    this.responseLimit,
+  );
   final String cookie;
   final BackendRequest request;
   final void Function(String) progress;
+  final FanqieLibraryResourceLoader resourceLoader;
+  final FanqieBookMetadataLoader metadataLoader;
+  final int responseLimit;
+  final shelfImport = FanqieLibraryImport();
+  Map<String, dynamic>? seededCoverage;
   final sources = <Map<String, dynamic>>[];
   final parts = <String>[];
   final pending = <Map<String, dynamic>>[];
@@ -87,13 +157,10 @@ class _Collection {
 
   Future<FanqieLibraryCapture> collect() async {
     try {
-      for (final resource in [
-        'shelf_list',
-        'shelf_info',
-        'topping',
-        'tabs',
-        'progress_list',
-      ]) {
+      for (final resource in ['shelf_list', 'shelf_info']) {
+        await _collectSnapshot(resource);
+      }
+      for (final resource in ['topping', 'tabs', 'progress_list']) {
         await _fetch(resource);
       }
       // Exact ReadingBookType values from the official model. Keep every type
@@ -102,8 +169,26 @@ class _Collection {
         await _paged('history', type: type);
       }
       await _paged('folder_list');
-      for (final folder in folders.toList()) {
+      final queue = [...folders];
+      final visited = <String>{};
+      while (queue.isNotEmpty) {
+        final folder = queue.removeAt(0);
+        if (visited.contains(folder)) continue;
+        if (visited.length >= 500) {
+          await _noteIncomplete(
+            'folder_detail',
+            folder: folder,
+            note: '文件夹超过 500 个上限，其余文件夹未采集',
+          );
+          break;
+        }
+        visited.add(folder);
         await _paged('folder_detail', folder: folder);
+        for (final child in folders) {
+          if (!visited.contains(child) && !queue.contains(child)) {
+            queue.add(child);
+          }
+        }
       }
       // Query exact identities instead of guessing progress timestamp paging.
       for (final entry in books.entries.toList()) {
@@ -118,10 +203,9 @@ class _Collection {
       }
       // Anonymous metadata can complete missing covers/names. No chapter text
       // or recommendations are downloaded, and no account cookie is forwarded.
-      final novelIds = {...?books[0], ...?books[1]};
-      for (final id in novelIds) {
-        await _metadata(id);
-      }
+      // Details have their own budget and never push a core shelf page past the
+      // response cap: an unfinished detail pass is recorded as incomplete.
+      await _fillMetadata({...?books[0], ...?books[1]}, const {});
     } on BackendRequestAborted {
       stopReason = '用户取消；已收到的数据保留，尚未请求的部分没有采集';
     } on _CaptureLimit catch (error) {
@@ -138,6 +222,9 @@ class _Collection {
     try {
       parts.addAll(seed.parts);
       usedBytes = seed.document['totalResponseBytes'] as int? ?? 0;
+      if (seed.document['shelfCoverage'] case final Map coverage) {
+        seededCoverage = Map<String, dynamic>.from(coverage);
+      }
       for (final source in seed.sources) {
         final type = _integer(source['bookType']) ?? 0;
         if (source['resource'] != 'book_detail') {
@@ -159,11 +246,12 @@ class _Collection {
         for (final source in sources)
           if (source['resource'] == 'book_detail' &&
               source['status'] == 'received')
-            source['bookId'],
+            source['bookId'] as String?,
       };
-      for (final id in {...?books[0], ...?books[1]}) {
-        if (!completed.contains(id)) await _metadata(id);
-      }
+      await _fillMetadata({
+        ...?books[0],
+        ...?books[1],
+      }, completed.whereType<String>().toSet());
     } on BackendRequestAborted {
       stopReason = '用户取消；已保存的分卷保留，可继续补取详情';
     } on _CaptureLimit catch (error) {
@@ -182,8 +270,12 @@ class _Collection {
       for (final summary in pendingSummaries) {
         summary['status'] = 'failed';
         summary['note'] = '已收到但未能保存原始响应，请重新采集该来源';
+        if (FanqieLibraryImport.isShelfResource(summary['resource'])) {
+          shelfImport.markShelfIncomplete('采集分卷保存失败');
+        }
       }
     }
+    final coverage = seededCoverage ?? shelfImport.observedCoverage?.toJson();
     return FanqieLibraryCapture({
       'format': 'fqapp.fanqie-library-capture',
       'version': 2,
@@ -191,12 +283,14 @@ class _Collection {
       'finishedAt': DateTime.now().toUtc().toIso8601String(),
       'stopReason': stopReason,
       'resumedFrom': ?resumedFrom,
+      'shelfCoverage': ?coverage,
       'parts': parts,
       'totalResponseBytes': usedBytes,
       'credentialFieldsRemoved': redactedFields,
       'knownLimits': [
         '仅采集固定白名单读取接口，不含正文、账号凭证或上游写操作',
         '接口失败、未授权、分页上限均单独记录，不表示账号无数据',
+        '书架快照逐页采集并核对上游总数；缺失总数只标记无法核对，不冒充已核对',
         '书架 server_time=0 单次快照保留 is_all，不把服务端版本当分页游标',
         'progress_list 为单次观察；按采集到的作品 ID 批量补查进度',
         '原始响应在 parts 列出的 JSON 分卷内；sources 是响应索引，不含正文载荷',
@@ -213,10 +307,25 @@ class _Collection {
 
   void _check() {
     if (request.isCancelled) throw BackendRequestAborted('已取消');
-    if (sources.length >= 2000) {
-      throw _CaptureLimit('达到 2000 个响应上限；已保存分卷，可保留部分数据');
+    if (sources.length >= responseLimit) {
+      throw _CaptureLimit('达到 $responseLimit 个响应上限；已保存分卷，可保留部分数据');
     }
   }
+
+  Future<void> _noteIncomplete(
+    String resource, {
+    int type = 0,
+    int offset = 0,
+    String? folder,
+    required String note,
+  }) => _add({
+    'resource': resource,
+    'bookType': type,
+    'offset': offset,
+    'folderId': ?folder,
+    'status': 'incomplete',
+    'note': note,
+  });
 
   Future<void> _add(Map<String, dynamic> source) async {
     final size = utf8.encode(jsonEncode(source)).length;
@@ -232,7 +341,94 @@ class _Collection {
     final summary = Map<String, dynamic>.from(source)..remove('payload');
     sources.add(summary);
     pendingSummaries.add(summary);
+    shelfImport.addSource(source);
     if (pendingBytes >= 4 * 1024 * 1024) await _flush();
+  }
+
+  Future<void> _fillMetadata(Set<String> ids, Set<String> completed) async {
+    var deferred = 0;
+    for (final id in ids) {
+      if (completed.contains(id)) continue;
+      if (sources.length >= responseLimit - 1) {
+        deferred++;
+        continue;
+      }
+      await _metadata(id);
+    }
+    if (deferred > 0) {
+      await _noteIncomplete(
+        'book_detail',
+        note: '达到 $responseLimit 个响应上限，仍有 $deferred 本未补取书籍详情',
+      );
+      stopReason = '书籍详情补取达到 $responseLimit 个响应上限；书架与历史已保留，仍有 $deferred 本未补取详情';
+    }
+  }
+
+  static Set<String> _shelfIds(dynamic node, [int depth = 0]) {
+    final ids = <String>{};
+    if (depth > 32) return ids;
+    if (node is List) {
+      for (final item in node) {
+        ids.addAll(_shelfIds(item, depth + 1));
+      }
+    } else if (node is Map) {
+      final id = _id(node['book_id_str']) ?? _id(node['book_id']);
+      if (id != null) ids.add(id);
+      for (final entry in node.entries) {
+        final key = entry.key.toString().toLowerCase();
+        if (key.contains('recommend') || key.contains('delete')) continue;
+        final child = entry.value;
+        if (child is Map || child is List) {
+          ids.addAll(_shelfIds(child, depth + 1));
+        }
+      }
+    }
+    return ids;
+  }
+
+  Future<void> _collectSnapshot(String resource) async {
+    var offset = 0;
+    final seen = <String>{};
+    for (var page = 0; page < 200; page++) {
+      final payload = await _fetch(resource, offset: offset);
+      if (payload == null) return;
+      final data = payload['data'];
+      if (data is! Map) {
+        await _noteIncomplete(
+          resource,
+          offset: offset,
+          note: '书架响应缺少数据，未假定已采集完毕',
+        );
+        return;
+      }
+      var fresh = 0;
+      for (final id in _shelfIds(data)) {
+        if (seen.add(id)) fresh++;
+      }
+      if (page > 0 && fresh == 0) {
+        await _noteIncomplete(
+          resource,
+          offset: offset,
+          note: '分页没有返回新的书架条目，无法确认已取全',
+        );
+        return;
+      }
+      final hasMore = data['has_more'];
+      final isAll = data['is_all'];
+      final more = hasMore == true || isAll == false;
+      if (!more) return;
+      final next = _integer(data['next_offset']);
+      if (hasMore == false || next == null || next <= offset || next > 100000) {
+        await _noteIncomplete(
+          resource,
+          offset: offset,
+          note: '上游声明书架数据未完整，但缺少有效的下一页',
+        );
+        return;
+      }
+      offset = next;
+    }
+    await _noteIncomplete(resource, offset: offset, note: '达到 200 页上限');
   }
 
   Future<void> _flush() async {
@@ -273,7 +469,6 @@ class _Collection {
     List<String> ids = const [],
     String? folder,
   }) async {
-    _check();
     progress('正在采集 $resource，已保存 ${sources.length} 个响应');
     final source = <String, dynamic>{
       'resource': resource,
@@ -284,7 +479,8 @@ class _Collection {
       'receivedAt': DateTime.now().toUtc().toIso8601String(),
     };
     try {
-      final result = await ApiClient.instance.fanqieLibraryResource(
+      _check();
+      final result = await resourceLoader(
         cookie: cookie,
         resource: resource,
         deviceId: deviceId,
@@ -318,7 +514,14 @@ class _Collection {
       return Map<String, dynamic>.from(payload);
     } on BackendRequestAborted {
       rethrow;
-    } on _CaptureLimit {
+    } on _CaptureLimit catch (error) {
+      await _noteIncomplete(
+        resource,
+        type: type,
+        offset: offset,
+        folder: folder,
+        note: error.message,
+      );
       rethrow;
     } on _IdentityChanged {
       rethrow;
@@ -382,7 +585,7 @@ class _Collection {
     _check();
     progress('正在补充书籍详情，已保存 ${sources.length} 个响应');
     try {
-      final payload = await ApiClient.instance.fanqieBookMetadata(id);
+      final payload = await metadataLoader(id);
       await _add({
         'resource': 'book_detail',
         'bookId': id,
