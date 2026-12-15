@@ -130,7 +130,6 @@ class ClassicDetailDirectorySection extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = HomePalette.of(context);
     final progress = _progress();
-    final action = _action(palette);
     final heading = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -202,7 +201,10 @@ class ClassicDetailDirectorySection extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     heading,
-                    Align(alignment: Alignment.centerRight, child: action),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: _action(palette),
+                    ),
                   ],
                 )
               : Row(
@@ -210,7 +212,7 @@ class ClassicDetailDirectorySection extends StatelessWidget {
                   children: [
                     Expanded(child: heading),
                     const SizedBox(width: 12),
-                    action,
+                    _action(palette),
                   ],
                 ),
         ),

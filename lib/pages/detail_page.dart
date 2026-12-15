@@ -18,6 +18,7 @@ import '../models/shuqi_book.dart';
 import '../services/api_client.dart';
 import '../services/app_theme_style.dart';
 import '../services/audio_history.dart';
+import '../services/audio_source_preferences.dart';
 import '../services/book_open_preferences.dart';
 import '../services/catalogue_order_preferences.dart';
 import '../services/chapter_cache_store.dart';
@@ -50,6 +51,7 @@ import '../widgets/detail/detail_reviews_sheet.dart';
 import '../widgets/detail/detail_sections.dart';
 import '../widgets/detail/detail_states.dart';
 import '../widgets/detail/detail_style.dart';
+import '../widgets/drama_batch_download_button.dart';
 import '../widgets/home/home_design.dart';
 import '../widgets/home/home_media_card.dart';
 import '../widgets/home/home_shelf.dart';
@@ -63,6 +65,7 @@ import 'audio_page.dart';
 import 'author_page.dart';
 import 'cached_book_reader.dart';
 import 'comic_reader_page.dart';
+import 'drama_download_sheet.dart';
 import 'player_page.dart';
 import 'plugin_novel_pages.dart';
 import 'reader_page.dart';
@@ -783,6 +786,20 @@ class _DetailPageState extends State<DetailPage> {
         ),
       ),
       actions: [
+        if (_isVideo || _isAudio)
+          ValueListenableBuilder<int>(
+            valueListenable: ShelfStore.instance.listenable,
+            builder: (context, _, _) => GlassIconButton(
+              key: ValueKey(
+                'detail_action_shelf_${_isVideo ? 'video' : 'audio'}',
+              ),
+              icon: _inShelf
+                  ? CupertinoIcons.bookmark_fill
+                  : CupertinoIcons.bookmark,
+              label: _shelfLabel,
+              onPressed: _supported && !_loading ? _toggleShelf : null,
+            ),
+          ),
         if (_isBook && _allChapters.isNotEmpty && constraints.maxWidth >= 360)
           GlassIconButton(
             key: const Key('detail_action_ai'),
@@ -843,11 +860,20 @@ class _DetailPageState extends State<DetailPage> {
   Widget _phoneBody(BuildContext context) {
     final safe = MediaQuery.paddingOf(context);
     final edge = MediaQuery.sizeOf(context).width >= 700 ? 40.0 : 24.0;
-    final geometry = glassActionDockGeometry(
-      context,
-      primary: _readBarLabel,
-      secondary: _shelfLabel,
-    );
+    final geometry = _isVideo || _isAudio
+        ? (
+            stacked: false,
+            height: DockLayout.heightOf(context),
+            extent:
+                DockLayout.heightOf(context) +
+                DockLayout.bottomPaddingOf(context, viewPadding: true) +
+                12,
+          )
+        : glassActionDockGeometry(
+            context,
+            primary: _readBarLabel,
+            secondary: _shelfLabel,
+          );
     final entries = !_loading && _supported
         ? detailArchiveContents(
             chapters: _allChapters,
@@ -915,28 +941,51 @@ class _DetailPageState extends State<DetailPage> {
               DockLayout.actionSideInset + safe.left,
               0,
               DockLayout.actionSideInset + safe.right,
-              DockLayout.bottomPaddingOf(context, viewPadding: true),
+              _isVideo || _isAudio
+                  ? 0
+                  : DockLayout.bottomPaddingOf(context, viewPadding: true),
             ),
             child: ConstrainedBox(
               constraints: const BoxConstraints(
                 maxWidth: DockLayout.actionMaxWidth,
               ),
-              child: ValueListenableBuilder<int>(
-                valueListenable: ShelfStore.instance.listenable,
-                builder: (context, _, _) => DetailArchiveDock(
-                  primaryLabel: _readBarLabel,
-                  primaryIcon: CupertinoIcons.play_fill,
-                  onPrimary: _supported && !_loading && _allChapters.isNotEmpty
-                      ? _openLastPosition
-                      : null,
-                  primaryLoading: _opening,
-                  secondaryLabel: _shelfLabel,
-                  secondaryIcon: _inShelf
-                      ? CupertinoIcons.bookmark_fill
-                      : CupertinoIcons.bookmark,
-                  onSecondary: _supported && !_loading ? _toggleShelf : null,
-                ),
-              ),
+              child: _isVideo || _isAudio
+                  ? ClassicDetailReadBar(
+                      label: _readBarLabel,
+                      opening: _opening,
+                      enabled:
+                          _supported && !_loading && _allChapters.isNotEmpty,
+                      actionsEnabled:
+                          _supported &&
+                          !_loading &&
+                          _allChapters.isNotEmpty &&
+                          (!_isVideo || supportsVideoPlayback),
+                      onRead: () => unawaited(_openLastPosition()),
+                      onDownload: _isVideo
+                          ? _showDramaDownloadSheet
+                          : _isAudio
+                          ? _showAudioDownloadSheet
+                          : null,
+                    )
+                  : ValueListenableBuilder<int>(
+                      valueListenable: ShelfStore.instance.listenable,
+                      builder: (context, _, _) => DetailArchiveDock(
+                        primaryLabel: _readBarLabel,
+                        primaryIcon: CupertinoIcons.play_fill,
+                        onPrimary:
+                            _supported && !_loading && _allChapters.isNotEmpty
+                            ? _openLastPosition
+                            : null,
+                        primaryLoading: _opening,
+                        secondaryLabel: _shelfLabel,
+                        secondaryIcon: _inShelf
+                            ? CupertinoIcons.bookmark_fill
+                            : CupertinoIcons.bookmark,
+                        onSecondary: _supported && !_loading
+                            ? _toggleShelf
+                            : null,
+                      ),
+                    ),
             ),
           ),
         ),
@@ -1050,6 +1099,92 @@ class _DetailPageState extends State<DetailPage> {
             AppText('暂无章节', style: TextStyle(color: scheme.onSurfaceVariant)),
         ],
       ],
+    );
+  }
+
+  void _showDramaDownloadSheet() {
+    if (!_isVideo ||
+        !supportsVideoPlayback ||
+        _contentId.isEmpty ||
+        _allChapters.isEmpty) {
+      return;
+    }
+    unawaited(
+      DramaDownloadSheet.show(
+        context,
+        seriesId: _contentId,
+        kind: widget.item.kind,
+        title: widget.item.title,
+        cover: widget.item.cover,
+        episodes: _allChapters,
+        currentIndex: _resumeIndex ?? 0,
+      ),
+    );
+  }
+
+  Future<void> _showAudioDownloadSheet() async {
+    if (!_isAudio || _allChapters.isEmpty) return;
+    final source = await AudioSourcePreferences.instance.load(_contentId);
+    final bookId = source?.bookId ?? _contentId;
+    final store = widget.readerStore ?? LibraryStore.instance;
+    Map<String, dynamic>? history;
+    try {
+      history = await AudioHistory(store).load(bookId);
+    } catch (_) {}
+    var chapters = _allChapters;
+    final savedTone = history?['requestedToneId'] ?? history?['toneId'];
+    final toneId =
+        source?.toneId ??
+        (savedTone is String && savedTone.isNotEmpty ? savedTone : '0');
+    if (source != null && source.bookId != _contentId) {
+      try {
+        final volumes =
+            await (widget.directoryLoader ??
+                ApiClient.instance.directoryChapters)(source.bookId, tab: '听书');
+        final sourceChapters = [for (final volume in volumes) ...volume];
+        if (sourceChapters.isEmpty) throw StateError('目录为空');
+        chapters = sourceChapters;
+      } catch (_) {
+        if (mounted) _snack('当前音色目录暂不可用，请进入听书页重试');
+        return;
+      }
+    }
+    if (!mounted) return;
+    await ReaderChapterOrder.instance.load();
+    if (!mounted) return;
+    final readingOrder = ReaderChapterOrder.instance.chapters(bookId, chapters);
+    final savedSourceIndex = ReaderChapterOrder.instance
+        .resolveResumeSourceIndex(bookId, chapters, history, audioOnly: true);
+    final savedChapterId = savedSourceIndex == null
+        ? null
+        : chapters[savedSourceIndex].itemId;
+    final detailChapterId =
+        bookId == _contentId &&
+            _resumeIndex != null &&
+            _resumeIndex! < _allChapters.length
+        ? _allChapters[_resumeIndex!].itemId
+        : null;
+    final currentChapterId = savedChapterId ?? detailChapterId;
+    final currentIndex = currentChapterId == null
+        ? 0
+        : ReaderChapterOrder.instance.indexOfChapter(
+            readingOrder,
+            currentChapterId,
+          );
+    await showAudioDownloadSheet(
+      context,
+      bookId: bookId,
+      title: source?.title.isNotEmpty == true
+          ? source!.title
+          : (_bookDetail?.title ?? widget.item.title),
+      cover: source?.cover.isNotEmpty == true
+          ? source!.cover
+          : (_bookDetail?.cover ?? widget.item.cover),
+      toneId: toneId,
+      chapters: chapters,
+      readingOrder: readingOrder,
+      currentIndex: currentIndex,
+      cache: widget.chapterCache,
     );
   }
 
@@ -1275,6 +1410,20 @@ class _DetailPageState extends State<DetailPage> {
     icon: const Icon(LucideIcons.download, size: 16),
     label: Text(_downloadProgress == null ? '下载' : '下载中'),
   );
+
+  Widget _desktopDramaDownloadButton(HomePalette palette) =>
+      OutlinedButton.icon(
+        key: const Key('detail_drama_download_button_desktop'),
+        onPressed: hasDownloadableEpisodes(_allChapters)
+            ? _showDramaDownloadSheet
+            : null,
+        style: detailOutlineButtonStyle(
+          palette,
+          minimumSize: const Size(108, 44),
+        ),
+        icon: const Icon(LucideIcons.download, size: 16),
+        label: const Text('下载'),
+      );
 
   Widget _desktopWorkspaceActions(
     HomePalette palette, {
@@ -1619,6 +1768,10 @@ class _DetailPageState extends State<DetailPage> {
                   ),
                 ],
               ),
+            ],
+            if (_isVideo && _allChapters.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              _desktopDramaDownloadButton(palette),
             ],
             const SizedBox(height: 12),
             DetailIdRow(id: _contentId, compact: true),
