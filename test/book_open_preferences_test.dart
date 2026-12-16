@@ -19,6 +19,16 @@ void main() {
     expect(prefs.directReaderFor(BookOpenEntry.discover), isFalse);
   });
 
+  test('concurrent loads wait for the stored value before returning', () async {
+    SharedPreferences.setMockInitialValues({
+      BookOpenPreferences.shelfKey: false,
+    });
+    final firstLoad = prefs.load();
+    await prefs.load();
+    await firstLoad;
+    expect(prefs.directReaderFor(BookOpenEntry.shelf), isFalse);
+  });
+
   test('the two entries persist independently', () async {
     await prefs.setShelfDirectReader(false);
     await prefs.setDiscoverDirectReader(true);
