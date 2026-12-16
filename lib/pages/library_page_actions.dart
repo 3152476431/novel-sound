@@ -779,15 +779,20 @@ mixin _LibraryPageActions on _LibraryPageStateBase {
       await LegadoReaderBridge.openFromShelfOrHistory(context, item);
       return;
     }
+    final preferences = BookOpenPreferences.instance;
+    await preferences.load();
+    if (!mounted) return;
+    final directReader = preferences.shelfDirectReader.value;
     if (isShuqiItem(item)) {
-      if (await _openCached(item) || !mounted) return;
-      if (await openRecentBook(
-        context,
-        item,
-        cache: widget.cacheStore,
-        readerStore: widget.readerStore,
-        directoryLoader: widget.directoryLoader,
-      )) {
+      if (directReader && (await _openCached(item) || !mounted)) return;
+      if (directReader &&
+          await openRecentBook(
+            context,
+            item,
+            cache: widget.cacheStore,
+            readerStore: widget.readerStore,
+            directoryLoader: widget.directoryLoader,
+          )) {
         return;
       }
       if (!mounted) return;
@@ -798,14 +803,11 @@ mixin _LibraryPageActions on _LibraryPageStateBase {
       await _openLocalBook(item);
       return;
     }
-    final preferences = BookOpenPreferences.instance;
-    await preferences.load();
-    if (!mounted) return;
     final offlineOnly =
         item.kind == 'manga' &&
         !(await (widget.connectivity ?? currentConnectivity)()).online;
     if (!mounted) return;
-    if ((importedResume || preferences.shelfDirectReader.value) &&
+    if (directReader &&
         await openRecentBook(
           context,
           item,
@@ -817,7 +819,7 @@ mixin _LibraryPageActions on _LibraryPageStateBase {
       return;
     }
     if (!mounted) return;
-    if (await _openCached(item)) return;
+    if (directReader && await _openCached(item)) return;
     if (!mounted) return;
     if (importedResume && PluginManager.instance.usesCore(item.source)) {
       await Navigator.push(
@@ -826,7 +828,7 @@ mixin _LibraryPageActions on _LibraryPageStateBase {
           builder: (_) => DetailPage(
             item: item,
             readerStore: widget.readerStore,
-            autoOpenReader: true,
+            autoOpenReader: directReader,
           ),
         ),
       );
