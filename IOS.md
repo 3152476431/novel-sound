@@ -28,7 +28,7 @@ bash scripts/build_ios.sh
 
 ## 没有 Mac 或 iPhone 时
 
-`.github/workflows/ios.yml` 在 PR、master 相关改动、手动触发或发布流程调用时使用 `macos-15` 构建，分别上传 `fqapp-ios-unsigned`（未签名真机 Release IPA 与 SHA256）和 `fqapp-ios-simulator-app`（模拟器 Debug App）。预览和正式发布仅选用通过校验的 IPA。
+`.github/workflows/ios.yml` 在 PR、master 相关改动、手动触发或发布流程调用时使用 `macos-15` 构建，分别上传 `novel-sound-ios-unsigned`（未签名真机 Release IPA 与 SHA256）和 `novel-sound-ios-simulator-app`（模拟器 Debug App）。预览和正式发布仅选用通过校验的 IPA。
 
 CI 不安装或启动 App。构建成功不代表搜索、播放、登录、分享或 TTS 交互已验收；锁屏后台音频、来电和蓝牙中断仍需真机验证。原生媒体快照接口仅编译进 Debug，正式 Release 包不包含。
 
