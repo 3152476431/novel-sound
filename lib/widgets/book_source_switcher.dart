@@ -14,10 +14,15 @@ class BookSourceSwitcherChip extends StatelessWidget {
   const BookSourceSwitcherChip({
     super.key,
     this.embedded = false,
+    this.inline = false,
     this.onChanged,
   });
 
   final bool embedded;
+
+  /// When true, renders borderless inside a parent search bar container
+  /// instead of drawing its own bordered capsule.
+  final bool inline;
 
   /// Called after a different book source is selected.
   final VoidCallback? onChanged;
@@ -46,7 +51,9 @@ class BookSourceSwitcherChip extends StatelessWidget {
             : minimal
             ? 16.0
             : 20.0;
-        final border = embedded || minimal
+        final border = inline
+            ? null
+            : embedded || minimal
             ? Border.all(color: palette.line, width: embedded ? 0.8 : 0.6)
             : null;
 
@@ -77,21 +84,25 @@ class BookSourceSwitcherChip extends StatelessWidget {
             onTap: openSwitcher,
             child: Container(
               width: compactEmbedded ? height : null,
-              height: height,
-              padding: EdgeInsets.symmetric(
-                horizontal: compactEmbedded
-                    ? 0
-                    : embedded
-                    ? 8
-                    : minimal
-                    ? 12
-                    : 10,
-              ),
-              decoration: BoxDecoration(
-                color: palette.searchBar,
-                borderRadius: BorderRadius.circular(radius),
-                border: border,
-              ),
+              height: inline ? double.infinity : height,
+              padding: compactEmbedded
+                  ? EdgeInsets.zero
+                  : inline
+                  ? const EdgeInsetsDirectional.only(start: 10, end: 8)
+                  : EdgeInsets.symmetric(
+                      horizontal: embedded
+                          ? 8
+                          : minimal
+                          ? 12
+                          : 10,
+                    ),
+              decoration: inline
+                  ? null
+                  : BoxDecoration(
+                      color: palette.searchBar,
+                      borderRadius: BorderRadius.circular(radius),
+                      border: border,
+                    ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 mainAxisAlignment: compactEmbedded
