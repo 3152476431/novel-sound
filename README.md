@@ -56,28 +56,6 @@
 
 ---
 
-## 📥 下载与安装
-
-前往 [**下载最新版**](https://github.com/ch6vip/novel-sound/releases/latest) 获取安装包和更新说明。
-
-| 平台 | 系统要求 | 下载 |
-| --- | --- | --- |
-| 安卓 | Android 7.0 及以上 | [推荐安装包](https://github.com/ch6vip/novel-sound/releases/latest/download/app-arm64-v8a-release.apk) |
-| Windows | Windows 10 / 11，64 位 | [进入下载页](https://github.com/ch6vip/novel-sound/releases/latest) |
-| macOS | Apple 芯片 / Intel | [进入下载页](https://github.com/ch6vip/novel-sound/releases/latest) |
-
-- **安卓**：大多数手机选择推荐安装包；旧款 32 位设备使用[备用安装包](https://github.com/ch6vip/novel-sound/releases/latest/download/app-armeabi-v7a-release.apk)。
-- **Windows**：下载 Windows 压缩包，完整解压后打开 `fqapp.exe`，保留同目录的其他文件。更多用法见 [Windows 说明](WINDOWS.md)。
-- **macOS**：按芯片选择对应压缩包，见 [macOS 说明](MACOS.md)。
-- **Linux / iOS**：见 [Linux 说明](LINUX.md) 与 [iOS 说明](IOS.md)（iOS 为未签名 IPA，需自行签名安装）。
-
-### 开始使用
-
-1. **找作品**：在首页浏览，或搜索作品名称、作者、编号。
-2. **导入自己的书**：在书架菜单选择「导入图书」，打开本地电子书文件。
-3. **下载离线看**：在作品详情点「下载」，在「我的 → 离线缓存」管理已下载内容。
-
-看小说时点击屏幕中间，可以调整阅读设置。主题和听书选项在「我的 → 设置」；经典主题点击右上角齿轮。
 
 ---
 
