@@ -274,7 +274,7 @@ jobs:
           Get-FileHash fqapp-windows-x64-preview.zip -Algorithm SHA256 | Format-List
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: fqapp-windows-x64-preview
+          name: novel-sound-windows-x64-preview
           retention-days: 14
           path: |
             fqapp-windows-x64-preview.zip

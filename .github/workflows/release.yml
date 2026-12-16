@@ -467,7 +467,7 @@ jobs:
         run: |
           set -euo pipefail
           ios_run_id="${IOS_REUSED_ID:-$GITHUB_RUN_ID}"
-          gh run download "$ios_run_id" --name fqapp-ios-unsigned --dir artifacts/ios/package
+          gh run download "$ios_run_id" --name novel-sound-ios-unsigned --dir artifacts/ios/package
           pubspec_version=$(awk '/^version:/ {print $2}' pubspec.yaml)
           ipa="fqapp-$pubspec_version-ios-unsigned.ipa"
           (cd artifacts/ios/package && sha256sum --check "$ipa.sha256")
