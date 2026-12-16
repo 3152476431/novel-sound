@@ -37,7 +37,6 @@ import '../widgets/home/home_cell_renderers.dart';
 import '../widgets/home/home_design.dart';
 import '../widgets/home/home_feed_states.dart';
 import '../widgets/home/home_masthead.dart';
-import '../widgets/home/home_theme_button.dart';
 import '../widgets/home/home_media_card.dart';
 import '../widgets/home/home_reading_row.dart';
 import '../widgets/home/home_shelf.dart';
@@ -496,8 +495,6 @@ class _HomePageState extends ConsumerState<HomePage> {
                               ),
                             ),
                             const SizedBox(width: 8),
-                            const HomeThemeButton(),
-                            const SizedBox(width: 8),
                             OutlinedButton.icon(
                               key: const Key('home_category_button'),
                               onPressed: _openCategory,
@@ -535,7 +532,9 @@ class _HomePageState extends ConsumerState<HomePage> {
                     if (AppStyleTokens.of(context).isClassic)
                       HomeHero(
                         key: ValueKey(usingDefaultBookSource),
-                        leading: const BookSourceSwitcherChip(),
+                        leading: usingDefaultBookSource
+                            ? null
+                            : const BookSourceSwitcherChip(embedded: true),
                         onSearch: _openSearch,
                         onCategory: _openCategory,
                         cueLoader: usingDefaultBookSource

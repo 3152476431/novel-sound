@@ -10,6 +10,7 @@ import 'package:fqapp/pages/detail_page.dart';
 import 'package:fqapp/pages/home_page.dart';
 import 'package:fqapp/pages/home_provider.dart';
 import 'package:fqapp/pages/plugin_discover_page.dart';
+import 'package:fqapp/services/app_style_tokens.dart';
 import 'package:fqapp/services/book_updates.dart';
 import 'package:fqapp/services/legado_source_store.dart';
 import 'package:fqapp/services/library_store.dart';
@@ -43,7 +44,10 @@ void main() {
 
   Widget home(_SpyHomeNotifier spy) => ProviderScope(
     overrides: [homeProvider.overrideWith(() => spy)],
-    child: const MaterialApp(home: HomePage()),
+    child: MaterialApp(
+      theme: ThemeData(extensions: const [AppStyleTokens.classic()]),
+      home: const HomePage(),
+    ),
   );
 
   testWidgets('fresh install loads native home without top discovery links', (
@@ -55,11 +59,8 @@ void main() {
     expect(manager.plugins, isEmpty);
     expect(spy.loadCalls, 1);
     expect(find.byType(HomeTabBar), findsOneWidget);
-    expect(
-      find.byKey(const Key('home_source_switcher_button')),
-      findsOneWidget,
-    );
-    expect(find.text('默认书源'), findsOneWidget);
+    expect(find.byKey(const Key('home_source_switcher_button')), findsNothing);
+    expect(find.text('默认书源'), findsNothing);
     expect(find.text('榜单'), findsNothing);
     expect(find.text('短剧题材发现'), findsNothing);
   });
@@ -80,6 +81,10 @@ void main() {
     await tester.pump();
     expect(spy.loadCalls, 0);
     expect(find.textContaining('Legado测试源'), findsWidgets);
+    expect(
+      find.byKey(const Key('home_source_switcher_button')),
+      findsOneWidget,
+    );
     expect(find.byType(HomeTabBar), findsNothing);
     await legado.setActiveSource(null);
     await tester.pump();

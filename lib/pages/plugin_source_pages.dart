@@ -32,11 +32,20 @@ Future<void> openBookSourceSearch(
   BuildContext context, {
   String initialQuery = '',
   NavigatorState? navigator,
+  bool replace = false,
 }) async {
   final nav = navigator ?? Navigator.of(context);
+  Future<void> navigate(Route<void> route) async {
+    if (replace) {
+      await nav.pushReplacement(route);
+    } else {
+      await nav.push(route);
+    }
+  }
+
   final activeLegado = LegadoSourceStore.instance.activeSource;
   if (activeLegado != null) {
-    await nav.push<void>(
+    await navigate(
       MaterialPageRoute<void>(
         builder: (_) => LegadoSearchPage(
           initialSource: activeLegado,
@@ -48,7 +57,7 @@ Future<void> openBookSourceSearch(
   }
   final active = PluginManager.instance.activePlugin;
   if (active != null) {
-    await nav.push<void>(
+    await navigate(
       MaterialPageRoute<void>(
         builder: (_) => active.supportsSearch
             ? PluginNovelSearchPage(plugin: active, initialQuery: initialQuery)
@@ -57,13 +66,12 @@ Future<void> openBookSourceSearch(
     );
     return;
   }
-  await nav.push<void>(
-    SearchRoute.open<void>(
-      context,
-      builder: (_) =>
-          SearchPage(initialQuery: initialQuery.isEmpty ? null : initialQuery),
-    ),
+  final route = SearchRoute.open<void>(
+    context,
+    builder: (_) =>
+        SearchPage(initialQuery: initialQuery.isEmpty ? null : initialQuery),
   );
+  await navigate(route);
 }
 
 /// Media channels supported across first-class plugin book sources.

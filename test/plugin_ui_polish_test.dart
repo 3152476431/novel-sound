@@ -84,14 +84,18 @@ void main() {
       expect(channels, ['recommend']);
       expect(find.byType(ClassicHomeRankRail), findsOneWidget);
       expect(find.text('书源切换入口'), findsNothing);
+      expect(find.text('排行榜'), findsNothing);
       expect(find.text('更多'), findsOneWidget);
       expect(find.text('128万热度'), findsOneWidget);
       for (final label in ['推荐榜', '完本榜', '巅峰榜', '口碑榜']) {
         expect(find.text(label), findsOneWidget);
       }
+      expect(
+        tester.getRect(find.byType(ClassicHomeBlockMore)).center.dy,
+        closeTo(tester.getRect(find.text('推荐榜')).center.dy, 1),
+      );
       final positions = [
         '推荐',
-        '排行榜',
         'TOP 1',
         '为你推荐',
         example.title,
