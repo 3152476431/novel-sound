@@ -20,6 +20,7 @@ import '../services/search_filters.dart';
 import '../services/search_history_store.dart';
 import '../services/user_facing_error.dart';
 import '../widgets/app_ui/app_ui_scope.dart';
+import '../widgets/book_source_switcher.dart';
 import '../widgets/desktop_shell_scope.dart';
 import '../widgets/home/home_design.dart';
 import '../widgets/home/home_hero.dart';
@@ -35,6 +36,7 @@ import '../widgets/search/search_score_filter.dart';
 import '../widgets/theme_backdrop.dart';
 import '../widgets/wenku/wenku_ui.dart';
 import 'detail_page.dart';
+import 'plugin_source_pages.dart';
 import 'search_shuqi.dart';
 
 typedef SearchPageLoader =
@@ -807,6 +809,17 @@ class _SearchPageState extends State<SearchPage> {
     if (_query.isEmpty) return;
     unawaited(
       shuqi ? _searchShuqi(_query, _requestGeneration) : _loadTab(_tabIndex),
+    );
+  }
+
+  void _handleBookSourceChanged() {
+    if (!mounted || usingDefaultBookSource) return;
+    unawaited(
+      openBookSourceSearch(
+        context,
+        initialQuery: _ctrl.text.trim(),
+        replace: true,
+      ),
     );
   }
 
@@ -1758,7 +1771,7 @@ class _SearchPageState extends State<SearchPage> {
     );
   }
 
-  /// 经典搜索页：AppBar 里的实色搜索框 + 范围条 + 内容区。
+  /// 经典搜索页：AppBar 里的书源入口与实色搜索框 + 范围条 + 内容区。
   ///
   /// 数据仍然来自 [_SearchPageState]；这里只重排展示，不新建第二套请求、
   /// 分页或来源逻辑。
@@ -1776,7 +1789,27 @@ class _SearchPageState extends State<SearchPage> {
         scrolledUnderElevation: 0,
         title: Padding(
           padding: HomeHero.searchBarVerticalInsets,
-          child: _classicSearchField(palette),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final maxSourceWidth = (constraints.maxWidth - 184).clamp(
+                88.0,
+                112.0,
+              );
+              return Row(
+                children: [
+                  ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: maxSourceWidth),
+                    child: BookSourceSwitcherChip(
+                      embedded: true,
+                      onChanged: _handleBookSourceChanged,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(child: _classicSearchField(palette)),
+                ],
+              );
+            },
+          ),
         ),
       ),
       body: ThemeBackdrop(
@@ -1831,9 +1864,7 @@ class _SearchPageState extends State<SearchPage> {
       decoration: BoxDecoration(
         color: palette.searchBar,
         borderRadius: BorderRadius.circular(radius),
-        border: minimal
-            ? Border.all(color: palette.line, width: palette.eink ? 1 : 0.6)
-            : null,
+        border: Border.all(color: palette.line, width: palette.eink ? 1 : 0.8),
       ),
       child: TextField(
         key: const Key('search-input'),

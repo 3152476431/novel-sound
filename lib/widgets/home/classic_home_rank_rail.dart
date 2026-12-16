@@ -12,15 +12,10 @@ const double _rankCardWidth = 100;
 const double _rankCoverHeight = 140;
 const double _rankCardGap = 12;
 
-/// 最小触控尺寸（Material 48dp）：「更多」与榜单标签共用。
+/// 最小触控尺寸（Material 48dp）：「更多」与榜单胶囊共用。
 const double _minTapSize = 48;
 const double _moreGap = 12;
-const double _titleMaxWidth = 180;
-const double _titleWidthShare = 0.4;
-
-/// 选中态下划线的尺寸与到文字的间距（Stack 总高 = 文字 + 两者之和）。
-const double _boardIndicatorHeight = 2;
-const double _boardIndicatorGap = 5;
+const double _boardGap = 8;
 
 /// f329399's horizontal TOP-cover rail. Only presentation lives here:
 /// HomeRankCell retains the selected board, loader and request generation.
@@ -47,12 +42,13 @@ class ClassicHomeRankRail extends StatelessWidget {
   final ValueChanged<MediaItem> onOpen;
   final VoidCallback onMore;
 
-  /// 标题、「更多」和卡片共用的左右留白；标签视口占据标题与「更多」之间。
+  /// 标题、「更多」、榜签视口和卡片共用的左右留白。
   final double gutter;
 
   @override
   Widget build(BuildContext context) {
     final scaler = MediaQuery.textScalerOf(context);
+    final boardRowHeight = math.max(_minTapSize, scaler.scale(13) * 1.2 + 16);
     final railHeight =
         _rankCoverHeight +
         8 +
@@ -62,64 +58,43 @@ class ClassicHomeRankRail extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        LayoutBuilder(
-          builder: (context, constraints) {
-            final minimumChromeWidth =
-                gutter * 2 +
-                _moreGap * 2 +
-                _minTapSize +
-                (names.length > 1 ? _minTapSize : 0);
-            final availableTitleWidth =
-                constraints.maxWidth - minimumChromeWidth;
-            final maxTitleWidth = math.max(
-              0.0,
-              math.min(
-                _titleMaxWidth,
-                math.min(
-                  constraints.maxWidth * _titleWidthShare,
-                  availableTitleWidth,
+        ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: _minTapSize),
+          child: Row(
+            children: [
+              SizedBox(width: gutter),
+              Expanded(
+                child: Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 20,
+                    height: 1.25,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -0.4,
+                    color: HomePalette.of(context).ink,
+                  ),
                 ),
               ),
-            );
-            return SizedBox(
-              height: _minTapSize,
-              child: Row(
-                children: [
-                  SizedBox(width: gutter),
-                  ConstrainedBox(
-                    constraints: BoxConstraints(maxWidth: maxTitleWidth),
-                    child: Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 19,
-                        height: 1.25,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: -0.3,
-                        color: HomePalette.of(context).ink,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: _moreGap),
-                  if (names.length > 1)
-                    Expanded(
-                      child: _BoardNames(
-                        names: names,
-                        selectedIndex: selectedIndex,
-                        onSelect: onSelect,
-                      ),
-                    )
-                  else
-                    const Spacer(),
-                  const SizedBox(width: _moreGap),
-                  ClassicHomeBlockMore(onTap: onMore),
-                  SizedBox(width: gutter),
-                ],
-              ),
-            );
-          },
+              const SizedBox(width: _moreGap),
+              ClassicHomeBlockMore(onTap: onMore),
+              SizedBox(width: gutter),
+            ],
+          ),
         ),
+        if (names.length > 1)
+          SizedBox(
+            width: double.infinity,
+            height: boardRowHeight,
+            child: _BoardChips(
+              names: names,
+              selectedIndex: selectedIndex,
+              onSelect: onSelect,
+              gutter: gutter,
+              rowHeight: boardRowHeight,
+            ),
+          ),
         if (loading)
           SizedBox(
             height: railHeight,
@@ -207,27 +182,38 @@ class ClassicHomeBlockMore extends StatelessWidget {
   }
 }
 
-/// Plain board tabs with the original 16 × 2dp underline.
-class _BoardNames extends StatelessWidget {
-  const _BoardNames({
+/// Board filters shown as a horizontally scrollable chip row below the heading.
+class _BoardChips extends StatelessWidget {
+  const _BoardChips({
     required this.names,
     required this.selectedIndex,
     required this.onSelect,
+    required this.gutter,
+    required this.rowHeight,
   });
 
   final List<String> names;
   final int selectedIndex;
   final ValueChanged<int> onSelect;
+  final double gutter;
+  final double rowHeight;
+
   @override
   Widget build(BuildContext context) {
     final palette = HomePalette.of(context);
+    final duration = palette.eink || MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 180);
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
+      padding: EdgeInsets.symmetric(horizontal: gutter),
       child: Row(
         children: [
           for (var index = 0; index < names.length; index++)
             Padding(
-              padding: EdgeInsets.only(left: index == 0 ? 0 : 4),
+              padding: EdgeInsetsDirectional.only(
+                start: index == 0 ? 0 : _boardGap,
+              ),
               child: Semantics(
                 button: true,
                 selected: index == selectedIndex,
@@ -236,83 +222,40 @@ class _BoardNames extends StatelessWidget {
                 excludeSemantics: true,
                 child: InkWell(
                   onTap: () => onSelect(index),
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(18),
                   child: ConstrainedBox(
-                    constraints: const BoxConstraints(
-                      minWidth: _minTapSize,
-                      minHeight: _minTapSize,
-                    ),
-                    child: Column(
-                      // 盒子至少 48dp 宽；内容更窄（短榜名）时首/末标签
-                      // 分别贴向列表两端，让文字贴合滚动视口边缘。这里只移动「文字 + 指示
-                      // 条」这个整体，指示条在下面的 Stack 里单独以文字
-                      // 居中，不会被一起推到边缘。内容 ≥ 48dp 时该设置
-                      // 没有视觉效果；只有 2 个榜名时没有居中项。
-                      crossAxisAlignment: index == 0
-                          ? CrossAxisAlignment.start
-                          : index == names.length - 1
-                          ? CrossAxisAlignment.end
-                          : CrossAxisAlignment.center,
-                      // 48dp 热区高于内容（文字 + 下划线 ≈ 23dp）：内容垂直
-                      // 居中，上下各留约 12.7dp；榜签与标题同行，热区
-                      // 下缘到卡片之间保留紧凑间距。
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Stack(
-                          children: [
-                            Padding(
-                              // Stack 总高 = 文字 + 间距 + 指示条高，与
-                              // 原来的「文字 + 间距 + 指示条」一致，#384
-                              // 的垂直间距不变。
-                              padding: const EdgeInsets.only(
-                                bottom:
-                                    _boardIndicatorGap + _boardIndicatorHeight,
-                              ),
-                              child: Text(
-                                names[index],
-                                maxLines: 1,
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  height: 1.2,
-                                  fontWeight: index == selectedIndex
-                                      ? FontWeight.w700
-                                      : FontWeight.w500,
-                                  color: index == selectedIndex
-                                      ? palette.ink
-                                      : palette.muted,
-                                ),
-                              ),
+                    constraints: const BoxConstraints(minWidth: _minTapSize),
+                    child: SizedBox(
+                      height: rowHeight,
+                      child: Center(
+                        child: AnimatedContainer(
+                          duration: duration,
+                          curve: Curves.easeOutCubic,
+                          constraints: const BoxConstraints(minHeight: 36),
+                          padding: const EdgeInsets.symmetric(horizontal: 14),
+                          decoration: BoxDecoration(
+                            color: index == selectedIndex
+                                ? palette.ink
+                                : Colors.transparent,
+                            borderRadius: BorderRadius.circular(18),
+                          ),
+                          child: AnimatedDefaultTextStyle(
+                            duration: duration,
+                            curve: Curves.easeOutCubic,
+                            style: TextStyle(
+                              fontSize: 13,
+                              height: 1.2,
+                              fontWeight: index == selectedIndex
+                                  ? FontWeight.w700
+                                  : FontWeight.w500,
+                              color: index == selectedIndex
+                                  ? palette.canvas
+                                  : palette.muted,
                             ),
-                            // 指示条横跨文字宽后居中，天然与文字同中心。
-                            // 若让它跟 Column 的 crossAxisAlignment 走，
-                            // 首/末标签会偏离文字中心最多 11.9dp（设备实测
-                            // 字体；flutter_test 默认字体约 11.5dp）——首屏
-                            // 默认选中第 0 个，这是默认视图的视觉回归。单字
-                            // 榜名（文字 13dp < 16dp）会被夹成文字宽，是
-                            // 「文字贴视口端点」与「指示条固定 16dp」之间
-                            // 唯一的取舍。
-                            Positioned(
-                              left: 0,
-                              right: 0,
-                              bottom: 0,
-                              child: Center(
-                                child: Container(
-                                  key: const Key('rank_board_indicator'),
-                                  width: 16,
-                                  height: _boardIndicatorHeight,
-                                  decoration: BoxDecoration(
-                                    color: index == selectedIndex
-                                        ? palette.ink
-                                        : Colors.transparent,
-                                    borderRadius: BorderRadius.circular(1),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
+                            child: Text(names[index], maxLines: 1),
+                          ),
                         ),
-                      ],
+                      ),
                     ),
                   ),
                 ),

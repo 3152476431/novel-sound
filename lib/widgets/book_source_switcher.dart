@@ -9,11 +9,18 @@ import '../services/plugin_manager.dart';
 import 'home/home_design.dart';
 import 'home/home_hero.dart';
 
-/// Compact first-class book source switcher for the home search bar or top row.
+/// Compact first-class book source switcher for the home and search bars.
 class BookSourceSwitcherChip extends StatelessWidget {
-  const BookSourceSwitcherChip({super.key, this.embedded = false});
+  const BookSourceSwitcherChip({
+    super.key,
+    this.embedded = false,
+    this.onChanged,
+  });
 
   final bool embedded;
+
+  /// Called after a different book source is selected.
+  final VoidCallback? onChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -27,10 +34,20 @@ class BookSourceSwitcherChip extends StatelessWidget {
         final activePlugin = PluginManager.instance.activePlugin;
         final palette = HomePalette.of(context);
         final minimal = palette.isMinimal;
-        final height = minimal ? 44.0 : HomeHero.searchBarHeight;
-        final radius = minimal ? 16.0 : HomeHero.searchBarRadius;
-        final border = minimal
-            ? Border.all(color: palette.line, width: 0.6)
+        final usesDefaultSource = activeLegado == null && activePlugin == null;
+        final compactEmbedded = embedded && usesDefaultSource;
+        final height = embedded
+            ? HomeHero.searchBarHeight
+            : minimal
+            ? 44.0
+            : 40.0;
+        final radius = embedded
+            ? HomeHero.searchBarRadius
+            : minimal
+            ? 16.0
+            : 20.0;
+        final border = embedded || minimal
+            ? Border.all(color: palette.line, width: embedded ? 0.8 : 0.6)
             : null;
 
         final isLegado = activeLegado != null;
@@ -45,7 +62,9 @@ class BookSourceSwitcherChip extends StatelessWidget {
                         : LucideIcons.layers)
                   : LucideIcons.book_open);
 
-        void openSwitcher() => showBookSourceSwitcherSheet(context);
+        void openSwitcher() {
+          showBookSourceSwitcherSheet(context, onSourceChanged: onChanged);
+        }
 
         return Semantics(
           button: true,
@@ -57,49 +76,64 @@ class BookSourceSwitcherChip extends StatelessWidget {
             behavior: HitTestBehavior.opaque,
             onTap: openSwitcher,
             child: Container(
+              width: compactEmbedded ? height : null,
               height: height,
               padding: EdgeInsets.symmetric(
-                horizontal: embedded
-                    ? 4
+                horizontal: compactEmbedded
+                    ? 0
+                    : embedded
+                    ? 8
                     : minimal
                     ? 12
                     : 10,
               ),
               decoration: BoxDecoration(
-                color: embedded ? Colors.transparent : palette.searchBar,
+                color: palette.searchBar,
                 borderRadius: BorderRadius.circular(radius),
-                border: embedded ? null : border,
+                border: border,
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: compactEmbedded
+                    ? MainAxisAlignment.center
+                    : MainAxisAlignment.start,
                 children: [
                   Icon(
                     icon,
-                    size: embedded
-                        ? 15
+                    size: embedded || minimal ? 16 : 15,
+                    color: embedded
+                        ? palette.ink
                         : minimal
-                        ? 16
-                        : 15,
-                    color: minimal ? palette.muted : palette.ink,
+                        ? palette.muted
+                        : palette.ink,
                   ),
-                  SizedBox(width: embedded ? 4 : 5),
-                  Flexible(
-                    child: Text(
-                      label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: embedded ? 12 : 13,
-                        fontWeight: minimal ? FontWeight.w500 : null,
-                        color: palette.ink,
+                  SizedBox(
+                    width: compactEmbedded
+                        ? 2
+                        : embedded
+                        ? 4
+                        : 5,
+                  ),
+                  if (!compactEmbedded)
+                    Flexible(
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: embedded || minimal
+                              ? FontWeight.w500
+                              : null,
+                          color: palette.ink,
+                        ),
                       ),
                     ),
-                  ),
                   if (embedded) ...[
                     const SizedBox(width: 3),
                     Icon(
                       LucideIcons.chevron_down,
-                      size: 12,
+                      size: 11,
                       color: palette.muted,
                     ),
                   ],
@@ -113,12 +147,23 @@ class BookSourceSwitcherChip extends StatelessWidget {
   }
 }
 
-Future<void> showBookSourceSwitcherSheet(BuildContext context) async {
+Future<void> showBookSourceSwitcherSheet(
+  BuildContext context, {
+  VoidCallback? onSourceChanged,
+}) async {
   await Future.wait([
     PluginManager.instance.init(),
     LegadoSourceStore.instance.init(),
   ]);
   if (!context.mounted) return;
+
+  void notifySourceChanged(bool changed) {
+    if (!changed) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      onSourceChanged?.call();
+    });
+  }
+
   await showModalBottomSheet<void>(
     context: context,
     showDragHandle: true,
@@ -218,11 +263,14 @@ Future<void> showBookSourceSwitcherSheet(BuildContext context) async {
                             ? current
                             : null,
                         onTap: () async {
+                          final changed =
+                              activePlugin != null || activeLegado != null;
                           await PluginManager.instance.setActiveSource(null);
                           await LegadoSourceStore.instance.setActiveSource(
                             null,
                           );
                           if (sheetCtx.mounted) Navigator.pop(sheetCtx);
+                          notifySourceChanged(changed);
                         },
                       ),
                       Padding(
@@ -256,6 +304,9 @@ Future<void> showBookSourceSwitcherSheet(BuildContext context) async {
                                 ? current
                                 : null,
                             onTap: () async {
+                              final changed =
+                                  activeLegado != null ||
+                                  activePlugin?.id != plugin.id;
                               await PluginManager.instance.setActiveSource(
                                 plugin.id,
                               );
@@ -263,6 +314,7 @@ Future<void> showBookSourceSwitcherSheet(BuildContext context) async {
                                 null,
                               );
                               if (sheetCtx.mounted) Navigator.pop(sheetCtx);
+                              notifySourceChanged(changed);
                             },
                           )
                       else
@@ -324,6 +376,10 @@ Future<void> showBookSourceSwitcherSheet(BuildContext context) async {
                                 ? current
                                 : null,
                             onTap: () async {
+                              final changed =
+                                  activePlugin != null ||
+                                  activeLegado?.bookSourceUrl !=
+                                      src.bookSourceUrl;
                               await LegadoSourceStore.instance.setActiveSource(
                                 src.bookSourceUrl,
                               );
@@ -331,6 +387,7 @@ Future<void> showBookSourceSwitcherSheet(BuildContext context) async {
                                 null,
                               );
                               if (sheetCtx.mounted) Navigator.pop(sheetCtx);
+                              notifySourceChanged(changed);
                             },
                           ),
                         Align(

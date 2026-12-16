@@ -532,7 +532,9 @@ class _HomePageState extends ConsumerState<HomePage> {
                     if (AppStyleTokens.of(context).isClassic)
                       HomeHero(
                         key: ValueKey(usingDefaultBookSource),
-                        leading: const BookSourceSwitcherChip(embedded: true),
+                        leading: usingDefaultBookSource
+                            ? null
+                            : const BookSourceSwitcherChip(embedded: true),
                         onSearch: _openSearch,
                         onCategory: _openCategory,
                         cueLoader: usingDefaultBookSource

@@ -1,15 +1,21 @@
 import 'dart:async';
 
+import 'package:flutter_lucide/flutter_lucide.dart';
+import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:fqapp/models/legado_book_source.dart';
 import 'package:fqapp/models/media_item.dart';
 import 'package:fqapp/models/search_discovery.dart';
 import 'package:fqapp/pages/detail_page.dart';
+import 'package:fqapp/pages/legado_book_pages.dart';
 import 'package:fqapp/pages/search_page.dart';
 import 'package:fqapp/services/app_theme_style.dart';
 import 'package:fqapp/services/book_open_preferences.dart';
+import 'package:fqapp/services/legado_source_store.dart';
+import 'package:fqapp/services/plugin_manager.dart';
 import 'package:fqapp/services/search_history_store.dart';
 import 'package:fqapp/widgets/home/home_hero.dart';
 import 'package:fqapp/widgets/home/home_media_card.dart';
@@ -32,6 +38,12 @@ void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
     BookOpenPreferences.instance.resetForTest();
+    PluginManager.instance.resetForTest();
+    LegadoSourceStore.instance.resetForTest();
+  });
+  tearDown(() {
+    PluginManager.instance.resetForTest();
+    LegadoSourceStore.instance.resetForTest();
   });
 
   testWidgets('classic search renders the old chrome and list/grid', (
@@ -78,6 +90,152 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.getSize(searchBar).height, HomeHero.searchBarHeight);
   });
+
+  testWidgets(
+    'classic search places the compact default source switcher in its top row',
+    (tester) async {
+      await tester.pumpWidget(
+        _host(
+          AppThemeStyle.classic,
+          SearchPage(
+            searchLoader: _loader(
+              (query, {required tabType, required offset}) => const [],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final source = find.byKey(const Key('home_source_switcher_button'));
+      final searchBar = find.byKey(const ValueKey('expanded-search-bar'));
+      expect(source, findsOneWidget);
+      expect(find.text('默认书源'), findsNothing);
+      expect(tester.getSize(source), const Size(44, 44));
+      expect(
+        find.descendant(
+          of: source,
+          matching: find.byIcon(LucideIcons.book_open),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: source,
+          matching: find.byIcon(LucideIcons.chevron_down),
+        ),
+        findsOneWidget,
+      );
+
+      final sourceRect = tester.getRect(source);
+      final searchRect = tester.getRect(searchBar);
+      expect(searchRect.left - sourceRect.right, 8);
+      expect(sourceRect.center.dy, closeTo(searchRect.center.dy, 0.5));
+      expect(searchRect.height, HomeHero.searchBarHeight);
+      final searchDecoration =
+          tester.widget<Container>(searchBar).decoration! as BoxDecoration;
+      final border = searchDecoration.border! as Border;
+      expect(border.top.width, 0.8);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'choosing a Legado source from classic search replaces the page and keeps the query',
+    (tester) async {
+      const source = LegadoBookSource(
+        bookSourceUrl: 'https://search.example.test',
+        bookSourceName: '社区搜索源',
+        enabled: true,
+      );
+      await LegadoSourceStore.instance.upsertAll(const [source]);
+      await tester.pumpWidget(
+        _host(
+          AppThemeStyle.classic,
+          SearchPage(
+            initialQuery: '测试',
+            searchLoader: _loader(
+              (query, {required tabType, required offset}) => [
+                SearchTab(
+                  title: '综合',
+                  items: [_item('one', '第一本')],
+                  hasMore: false,
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('home_source_switcher_button')));
+      await tester.pumpAndSettle();
+      expect(find.text('切换书源'), findsOneWidget);
+      await tester.tap(find.text('社区搜索源'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(LegadoSearchPage), findsOneWidget);
+      final input = tester.widget<TextField>(
+        find.byKey(const Key('search-input')),
+      );
+      expect(input.controller!.text, '测试');
+      expect(
+        Navigator.of(tester.element(find.byType(LegadoSearchPage))).canPop(),
+        isFalse,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'narrow classic search constrains a long active source name beside the back button',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(320, 800));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      addTearDown(() => tester.pumpWidget(const SizedBox.shrink()));
+      const sourceName = '这是一个非常非常长的社区书源名称';
+      const sourceUrl = 'https://search.example.test/long-name';
+      await LegadoSourceStore.instance.upsertAll(const [
+        LegadoBookSource(
+          bookSourceUrl: sourceUrl,
+          bookSourceName: sourceName,
+          enabled: true,
+        ),
+      ]);
+      await LegadoSourceStore.instance.setActiveSource(sourceUrl);
+
+      final navigatorKey = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(
+        AppUiHost(
+          store: _store(AppThemeStyle.classic),
+          navigatorKey: navigatorKey,
+          home: const Scaffold(body: Text('搜索入口')),
+        ),
+      );
+      navigatorKey.currentState!.push(
+        MaterialPageRoute<void>(
+          builder: (_) => SearchPage(
+            searchLoader: _loader(
+              (query, {required tabType, required offset}) => const [],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final source = find.byKey(const Key('home_source_switcher_button'));
+      final searchBar = find.byKey(const ValueKey('expanded-search-bar'));
+      expect(find.byType(BackButton), findsOneWidget);
+      expect(source, findsOneWidget);
+      expect(tester.getSize(source).width, 88);
+      final sourceLabel = find.text(sourceName);
+      expect(
+        tester.renderObject<RenderParagraph>(sourceLabel).didExceedMaxLines,
+        isTrue,
+      );
+      expect(searchBar, findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('switching style keeps the query, results and request count', (
     tester,
