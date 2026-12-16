@@ -1489,6 +1489,100 @@ void main() {
       await pumpReaderWidget(tester, const SizedBox.shrink());
     });
 
+    testWidgets('开启开关时书旗书架条目命中缓存直接进入阅读器', (tester) async {
+      addTearDown(() => tester.pumpWidget(const SizedBox.shrink()));
+      BookOpenPreferences.instance.resetForTest();
+      await BookOpenPreferences.instance.setShelfDirectReader(true);
+      final item = _item('34079', title: '书旗续读', source: 'shuqi');
+      await tester.runAsync(() => ShelfStore.instance.add(item));
+      final cache = MemoryChapterCache();
+      await cache.saveBook(
+        CachedBook(
+          id: 'shuqi:34079',
+          title: '书旗续读',
+          chapters: [Chapter(itemId: '2180323', title: '第一章', volumeName: '')],
+        ),
+      );
+      await cache.write(
+        bookId: 'shuqi:34079',
+        chapterId: '2180323',
+        title: '第一章',
+        text: '书旗缓存正文',
+      );
+      await pumpReaderWidget(
+        tester,
+        _app(
+          cache: cache,
+          readerStore: MemoryReaderStore(
+            entry: {
+              'id': 'shuqi:34079',
+              'kind': 'book',
+              'chapterId': '2180323',
+              'episode': 0,
+            },
+          ),
+          connectivity: () async => (online: true, metered: false),
+        ),
+      );
+      await pumpReaderAndSettle(tester);
+      await tester.tap(
+        find.byKey(const ValueKey('shelf-book-shuqi/book:34079')),
+      );
+      await pumpReaderAndSettle(tester);
+
+      expect(find.byType(ShuqiDetailPage, skipOffstage: false), findsNothing);
+      final reader = tester.widget<ReaderPage>(
+        find.byType(ReaderPage, skipOffstage: false),
+      );
+      expect(reader.title, '书旗续读');
+      expect(reader.startIndex, 0);
+      await pumpReaderWidget(tester, const SizedBox.shrink());
+    });
+
+    testWidgets('开启开关且未命中缓存时书旗详情页请求自动续读', (tester) async {
+      addTearDown(() => tester.pumpWidget(const SizedBox.shrink()));
+      BookOpenPreferences.instance.resetForTest();
+      await BookOpenPreferences.instance.setShelfDirectReader(true);
+      await tester.runAsync(
+        () => ShelfStore.instance.add(
+          _item('34080', title: '书旗详情续读', source: 'shuqi'),
+        ),
+      );
+      await pumpReaderWidget(
+        tester,
+        _app(
+          cache: MemoryChapterCache(),
+          connectivity: () async => (online: true, metered: false),
+        ),
+      );
+      await pumpReaderAndSettle(tester);
+      await tester.tap(
+        find.byKey(const ValueKey('shelf-book-shuqi/book:34080')),
+      );
+      for (
+        var attempt = 0;
+        attempt < 20 &&
+            find
+                .byType(ShuqiDetailPage, skipOffstage: false)
+                .evaluate()
+                .isEmpty;
+        attempt++
+      ) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump();
+      }
+
+      final detailFinder = find.byType(ShuqiDetailPage, skipOffstage: false);
+      expect(detailFinder, findsOneWidget);
+      expect(
+        tester.widget<ShuqiDetailPage>(detailFinder).autoOpenReader,
+        isTrue,
+      );
+      await pumpReaderWidget(tester, const SizedBox.shrink());
+    });
+
     testWidgets('普通书籍默认直达阅读器，关掉书架开关后停在详情页', (tester) async {
       await tester.runAsync(() async {
         await ShelfStore.instance.add(_item('plain', title: '普通小说'));
