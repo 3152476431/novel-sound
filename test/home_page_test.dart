@@ -507,6 +507,115 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('听书续页失败保留原内容，只在流尾显示重试', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(320, 600));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    addTearDown(() => tester.pumpWidget(const SizedBox.shrink()));
+    final offsets = <int>[];
+    final audioOffsets = <int>[];
+    var audioSearchFailed = false;
+    MediaItem audio(String id) => MediaItem(
+      id: id,
+      title: '听书 $id',
+      cover: '',
+      author: '',
+      badge: '',
+      ep: '',
+      kind: 'audio',
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          homeProvider.overrideWith(
+            () => HomeNotifier(
+              initialTabIndex: HomeNotifier.tabs.indexOf('听书'),
+              usesLocalTabs: true,
+              homepageLoader:
+                  ({int tabType = 2, int offset = 0, String? sessionId}) async {
+                    if (tabType != 5) {
+                      return const HomepagePage(
+                        items: [],
+                        nextOffset: null,
+                        sessionId: null,
+                      );
+                    }
+                    offsets.add(offset);
+                    if (offset != 0) throw StateError('不应使用听书首页游标');
+                    return HomepagePage(
+                      items: [
+                        if (offset == 0)
+                          for (var index = 0; index < 12; index++)
+                            audio('first-$index')
+                        else
+                          audio('second-0'),
+                      ],
+                      cells: const [
+                        HomeCell(
+                          showType: 337,
+                          name: '听书',
+                          id: '',
+                          style: {},
+                          items: [],
+                          children: [],
+                        ),
+                      ],
+                      nextOffset: offset == 0 ? 12 : null,
+                      sessionId: null,
+                      answeredTabType: 5,
+                      tabScoped: true,
+                    );
+                  },
+              searchLoader: (query, {int page = 1}) async => const [],
+              audioSearchLoader: ({int offset = 0}) async {
+                audioOffsets.add(offset);
+                if (!audioSearchFailed) {
+                  audioSearchFailed = true;
+                  throw StateError('听书下一页暂时不可用');
+                }
+                return [
+                  SearchTab(
+                    title: '听书',
+                    items: [audio('second-0')],
+                    hasMore: false,
+                  ),
+                ];
+              },
+            ),
+          ),
+        ],
+        child: const MaterialApp(home: HomePage()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(HomePage)),
+    );
+    expect(container.read(homeProvider).items, hasLength(12));
+    expect(find.text('听书 first-0'), findsOneWidget);
+    expect(find.text('加载失败，点击重试'), findsNothing);
+
+    await tester.drag(
+      find.byKey(const Key('home_feed')),
+      const Offset(0, -2000),
+    );
+    await tester.pumpAndSettle();
+    expect(offsets, [0]);
+    expect(audioOffsets, [0]);
+    expect(find.text('加载失败，点击重试').hitTestable(), findsOneWidget);
+    expect(find.text('暂时无法加载推荐，稍后再试一次。'), findsNothing);
+    expect(container.read(homeProvider).items, hasLength(12));
+
+    await tester.tap(find.text('加载失败，点击重试'));
+    await tester.pumpAndSettle();
+    expect(offsets, [0]);
+    expect(audioOffsets, [0, 0]);
+    expect(find.text('听书 second-0'), findsOneWidget);
+    expect(find.text('加载失败，点击重试'), findsNothing);
+    expect(container.read(homeProvider).items, hasLength(13));
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('two initial empty pages continue loading until items appear', (
     tester,
   ) async {
@@ -558,8 +667,10 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(offsets, [0, 1]);
-    // Cold first load paints the `cmc.xml` skeleton, not a spinner.
+    // Cold first load paints the `cmc.xml` skeleton with an explicit status,
+    // rather than leaving a blank-looking placeholder.
     expect(find.byType(HomeSkeleton), findsOneWidget);
+    expect(find.text('正在加载首页推荐…'), findsOneWidget);
     expect(find.text('暂无内容'), findsNothing);
 
     secondPage.complete(

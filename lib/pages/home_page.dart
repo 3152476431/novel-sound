@@ -719,8 +719,11 @@ class _HomePageState extends ConsumerState<HomePage> {
   }
 
   Widget _skeleton() => AppStyleTokens.of(context).isClassic
-      ? const ClassicHomeSkeleton()
-      : const HomeSkeleton();
+      ? const ClassicHomeSkeleton(
+          loadingStatus: '正在加载首页推荐…',
+          showLoadingStatus: true,
+        )
+      : const HomeSkeleton(loadingStatus: '正在加载首页推荐…', showLoadingStatus: true);
 
   List<Widget> _contentSlivers(HomeState state, double gridWidth) {
     final classic = AppStyleTokens.of(context).isClassic;

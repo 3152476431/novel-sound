@@ -1275,6 +1275,8 @@ class HomeNotifier extends Notifier<HomeState> {
     if (name == '全部') return _loadAllNext(feed);
 
     final kind = identity.kind;
+    if (kind == 'audio') return _loadAudioNext(feed);
+
     final searchName = identity.tabType == 2 ? '小说' : name;
     final tabType = identity.tabType;
     Object? loaderFailure;
@@ -1380,6 +1382,33 @@ class HomeNotifier extends Notifier<HomeState> {
         if (progress.nextOffset != null) searchName: progress.nextOffset!,
       },
       searchCanAdvance: progress.hasCursor,
+      recommendExhausted: true,
+      hasMore: progress.hasMore,
+    );
+  }
+
+  Future<_FetchedFeed> _loadAudioNext(_TabFeed feed) async {
+    const searchName = '听书';
+    final offset = feed.searchOffsets[searchName] ?? 0;
+    final searchTabs = await _requestAudioSearch(offset: offset);
+    final items = _searchItems(searchTabs, searchName, 'audio');
+    final progress = _searchProgress(
+      searchTabs,
+      searchName,
+      items,
+      offset: offset,
+    );
+    return _FetchedFeed(
+      items: items,
+      nextOffset: null,
+      sessionId: feed.sessionId,
+      searchPage: feed.searchPage + 1,
+      searchOffsets: {
+        ...feed.searchOffsets,
+        if (progress.nextOffset != null) searchName: progress.nextOffset!,
+      },
+      searchCanAdvance: progress.hasCursor,
+      audioSearchExhausted: !progress.hasMore,
       recommendExhausted: true,
       hasMore: progress.hasMore,
     );

@@ -121,8 +121,7 @@ void main() {
       expect(state.error, isNotNull, reason: 'typed 听书无结果且无可进游标时保留原错误');
     });
 
-    test('追加页回答的是别的分类时也不追加', () async {
-      var audioPage = 0;
+    test('听书续页忽略首页游标，只追加听书搜索结果', () async {
       final homepageOffsets = <int>[];
       final audioOffsets = <int>[];
       final provider = NotifierProvider<HomeNotifier, HomeState>(
@@ -138,25 +137,12 @@ void main() {
                 }
                 if (tabType != 5) return _page(items: [], cells: []);
                 homepageOffsets.add(offset);
-                audioPage++;
-                if (audioPage == 1) {
-                  return _page(
-                    items: [_item('audio-1', kind: 'audio')],
-                    cells: [_cell(337, '听书')],
-                    nextOffset: 12,
-                    sessionId: 'session',
-                    answeredTabType: 5,
-                    tabScoped: true,
-                  );
-                }
-                // 第二次加载：上游回了推荐流的下一页。
                 return _page(
-                  items: [_item('novel-2')],
-                  cells: [_cell(384, '猜你喜欢')],
-                  nextOffset: 24,
+                  items: [_item('audio-1', kind: 'audio')],
+                  cells: [_cell(337, '听书')],
+                  nextOffset: 12,
                   sessionId: 'session',
-                  tabs: const [HomeTabItem(type: 2, title: '推荐')],
-                  answeredTabType: 2,
+                  answeredTabType: 5,
                   tabScoped: true,
                 );
               },
@@ -193,11 +179,12 @@ void main() {
       expect(state.cells.map((c) => c.showType), [337]);
       expect(state.error, isNull);
       expect(state.hasMore, isTrue, reason: '空听书页有前进游标时必须继续');
+      expect(homepageOffsets, [0], reason: '不会请求上游拒绝的听书首页续页');
+      expect(audioOffsets, [0]);
 
       await notifier.loadMore();
       state = container.read(provider);
       expect(state.items.map((i) => i.id), ['audio-1', 'audio-search-2']);
-      expect(homepageOffsets, [0, 12], reason: 'typed 听书兜底成功后不再重复失败的首页游标');
       expect(audioOffsets, [0, 10]);
     });
   });
@@ -347,6 +334,90 @@ void main() {
       },
     });
     expect(cells, isEmpty, reason: '不知道哪一项被回答时，宁可不给区块，也不要拿推荐流的排行榜');
+  });
+
+  test('听书续页失败保留首屏，并从原游标重试', () async {
+    final homepageOffsets = <int>[];
+    final audioOffsets = <int>[];
+    var audioSearchAttempts = 0;
+    final provider = NotifierProvider<HomeNotifier, HomeState>(
+      () => HomeNotifier(
+        usesLocalTabs: true,
+        initialTabIndex: audioIndex,
+        homepageLoader:
+            ({int tabType = 2, int offset = 0, String? sessionId}) async {
+              if (tabType != 5) return _page(items: [], cells: []);
+              homepageOffsets.add(offset);
+              if (offset != 0) throw StateError('不应使用听书首页游标');
+              return _page(
+                items: [
+                  _item(
+                    offset == 0 ? 'audio-first' : 'audio-second',
+                    kind: 'audio',
+                  ),
+                ],
+                cells: offset == 0 ? [_cell(337, '听书')] : const [],
+                nextOffset: offset == 0 ? 12 : null,
+                sessionId: 'audio-session',
+                answeredTabType: 5,
+                tabScoped: true,
+              );
+            },
+        searchLoader: (query, {int page = 1}) async => const [],
+        audioSearchLoader: ({int offset = 0}) async {
+          audioOffsets.add(offset);
+          if (audioSearchAttempts++ == 0) {
+            throw StateError('听书搜索暂时不可用');
+          }
+          return [
+            SearchTab(
+              title: '听书',
+              items: [
+                _item(
+                  offset == 0 ? 'audio-second' : 'audio-third',
+                  kind: 'audio',
+                ),
+              ],
+              hasMore: offset == 0,
+              nextOffset: offset == 0 ? 10 : null,
+            ),
+          ];
+        },
+      ),
+    );
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final notifier = container.read(provider.notifier);
+
+    await notifier.load();
+    await notifier.loadMore();
+
+    expect(homepageOffsets, [0]);
+    expect(container.read(provider).items.map((item) => item.id), [
+      'audio-first',
+    ]);
+    expect(container.read(provider).error, isNotNull);
+    expect(container.read(provider).hasMore, isFalse);
+
+    await notifier.retryLoadMore();
+
+    expect(homepageOffsets, [0]);
+    expect(audioOffsets, [0, 0]);
+    expect(container.read(provider).items.map((item) => item.id), [
+      'audio-first',
+      'audio-second',
+    ]);
+    expect(container.read(provider).error, isNull);
+
+    await notifier.loadMore();
+
+    expect(audioOffsets, [0, 0, 10]);
+    expect(container.read(provider).items.map((item) => item.id), [
+      'audio-first',
+      'audio-second',
+      'audio-third',
+    ]);
+    expect(container.read(provider).hasMore, isFalse);
   });
 }
 
