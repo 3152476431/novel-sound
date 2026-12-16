@@ -5,7 +5,6 @@ import 'package:flutter_lucide/flutter_lucide.dart';
 
 import '../../models/search_discovery.dart';
 import 'home_design.dart';
-import 'home_theme_button.dart';
 
 /// 官方书城顶栏（`res/layout/alx.xml` 的 `fua` 搜索行）。
 ///
@@ -132,54 +131,73 @@ class _HomeHeroState extends State<HomeHero> {
           constraints: const BoxConstraints(maxWidth: HomeHero.maxToolbarWidth),
           child: LayoutBuilder(
             builder: (context, constraints) {
-              final maxLeadingWidth = (constraints.maxWidth - 200).clamp(
+              final maxLeadingWidth = (constraints.maxWidth - 226).clamp(
                 68.0,
-                148.0,
+                132.0,
               );
-              return Row(
-                children: [
-                  if (widget.leading != null) ...[
-                    ConstrainedBox(
-                      constraints: BoxConstraints(maxWidth: maxLeadingWidth),
-                      child: widget.leading!,
-                    ),
-                    const SizedBox(width: 8),
-                  ],
-                  Expanded(
-                    child: HomePressable(
-                      key: const Key('home_search_button'),
-                      onTap: widget.onSearch,
-                      borderRadius: BorderRadius.circular(barRadius),
-                      semanticLabel: HomeHero.searchHint,
-                      child: Container(
-                        height: barHeight,
-                        padding: const EdgeInsets.only(left: 16, right: 14),
-                        decoration: BoxDecoration(
-                          color: palette.searchBar,
-                          borderRadius: BorderRadius.circular(barRadius),
-                          border: barBorder,
-                        ),
-                        child: Row(
-                          children: [
-                            Icon(
-                              LucideIcons.search,
-                              size: minimal ? 18 : 15,
-                              color: palette.muted,
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(child: _cueText(palette, animate)),
-                          ],
+              return Container(
+                height: barHeight,
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                decoration: BoxDecoration(
+                  color: palette.searchBar,
+                  borderRadius: BorderRadius.circular(barRadius),
+                  border: barBorder,
+                ),
+                child: Row(
+                  children: [
+                    if (widget.leading != null) ...[
+                      ConstrainedBox(
+                        constraints: BoxConstraints(maxWidth: maxLeadingWidth),
+                        child: widget.leading!,
+                      ),
+                      const SizedBox(width: 5),
+                      Container(width: 0.6, height: 24, color: palette.line),
+                      const SizedBox(width: 8),
+                    ],
+                    Expanded(
+                      child: HomePressable(
+                        key: const Key('home_search_button'),
+                        onTap: widget.onSearch,
+                        borderRadius: BorderRadius.circular(barRadius),
+                        semanticLabel: HomeHero.searchHint,
+                        child: SizedBox(
+                          height: barHeight,
+                          child: Row(
+                            children: [
+                              Icon(
+                                LucideIcons.search,
+                                size: minimal ? 18 : 15,
+                                color: palette.muted,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(child: _cueText(palette, animate)),
+                            ],
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                  if (widget.onCategory != null) ...[
-                    const SizedBox(width: 8),
-                    _categoryPill(palette, barHeight, barRadius, barBorder),
+                    if (widget.onCategory != null)
+                      Tooltip(
+                        message: HomeHero.categoryLabel,
+                        excludeFromSemantics: true,
+                        child: HomePressable(
+                          key: const Key('home_category_button'),
+                          onTap: widget.onCategory!,
+                          borderRadius: BorderRadius.circular(12),
+                          semanticLabel: HomeHero.categoryLabel,
+                          child: SizedBox(
+                            width: barHeight,
+                            height: barHeight,
+                            child: Icon(
+                              LucideIcons.layout_grid,
+                              size: 17,
+                              color: minimal ? palette.muted : palette.ink,
+                            ),
+                          ),
+                        ),
+                      ),
                   ],
-                  const SizedBox(width: 8),
-                  const HomeThemeButton(),
-                ],
+                ),
               );
             },
           ),
@@ -208,48 +226,6 @@ class _HomeHeroState extends State<HomeHero> {
         children: [...previousChildren, ?currentChild],
       ),
       child: word,
-    );
-  }
-
-  /// 搜索行右端的「分类」入口：与搜索框同高同圆角。
-  Widget _categoryPill(
-    HomePalette palette,
-    double height,
-    double radius,
-    BoxBorder? border,
-  ) {
-    final minimal = palette.isMinimal;
-    return GestureDetector(
-      key: const Key('home_category_button'),
-      behavior: HitTestBehavior.opaque,
-      onTap: widget.onCategory,
-      child: Container(
-        height: height,
-        padding: EdgeInsets.symmetric(horizontal: minimal ? 12 : 10),
-        decoration: BoxDecoration(
-          color: palette.searchBar,
-          borderRadius: BorderRadius.circular(radius),
-          border: border,
-        ),
-        child: Row(
-          children: [
-            Icon(
-              LucideIcons.layout_grid,
-              size: minimal ? 16 : 15,
-              color: minimal ? palette.muted : palette.ink,
-            ),
-            const SizedBox(width: 5),
-            Text(
-              HomeHero.categoryLabel,
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: minimal ? FontWeight.w500 : null,
-                color: palette.ink,
-              ),
-            ),
-          ],
-        ),
-      ),
     );
   }
 }

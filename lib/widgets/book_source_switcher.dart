@@ -9,10 +9,11 @@ import '../services/plugin_manager.dart';
 import 'home/home_design.dart';
 import 'home/home_hero.dart';
 
-/// Compact first-class book source switcher capsule for the home top bar.
-/// Matches the top-right category capsule geometry and palette in [HomeHero].
+/// Compact first-class book source switcher for the home search bar or top row.
 class BookSourceSwitcherChip extends StatelessWidget {
-  const BookSourceSwitcherChip({super.key});
+  const BookSourceSwitcherChip({super.key, this.embedded = false});
+
+  final bool embedded;
 
   @override
   Widget build(BuildContext context) {
@@ -44,40 +45,66 @@ class BookSourceSwitcherChip extends StatelessWidget {
                         : LucideIcons.layers)
                   : LucideIcons.book_open);
 
-        return GestureDetector(
-          key: const Key('home_source_switcher_button'),
-          behavior: HitTestBehavior.opaque,
-          onTap: () => showBookSourceSwitcherSheet(context),
-          child: Container(
-            height: height,
-            padding: EdgeInsets.symmetric(horizontal: minimal ? 12 : 10),
-            decoration: BoxDecoration(
-              color: palette.searchBar,
-              borderRadius: BorderRadius.circular(radius),
-              border: border,
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  icon,
-                  size: minimal ? 16 : 15,
-                  color: minimal ? palette.muted : palette.ink,
-                ),
-                const SizedBox(width: 5),
-                Flexible(
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: minimal ? FontWeight.w500 : null,
-                      color: palette.ink,
+        void openSwitcher() => showBookSourceSwitcherSheet(context);
+
+        return Semantics(
+          button: true,
+          label: '当前书源：$label，切换书源',
+          onTap: openSwitcher,
+          excludeSemantics: true,
+          child: GestureDetector(
+            key: const Key('home_source_switcher_button'),
+            behavior: HitTestBehavior.opaque,
+            onTap: openSwitcher,
+            child: Container(
+              height: height,
+              padding: EdgeInsets.symmetric(
+                horizontal: embedded
+                    ? 4
+                    : minimal
+                    ? 12
+                    : 10,
+              ),
+              decoration: BoxDecoration(
+                color: embedded ? Colors.transparent : palette.searchBar,
+                borderRadius: BorderRadius.circular(radius),
+                border: embedded ? null : border,
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    icon,
+                    size: embedded
+                        ? 15
+                        : minimal
+                        ? 16
+                        : 15,
+                    color: minimal ? palette.muted : palette.ink,
+                  ),
+                  SizedBox(width: embedded ? 4 : 5),
+                  Flexible(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: embedded ? 12 : 13,
+                        fontWeight: minimal ? FontWeight.w500 : null,
+                        color: palette.ink,
+                      ),
                     ),
                   ),
-                ),
-              ],
+                  if (embedded) ...[
+                    const SizedBox(width: 3),
+                    Icon(
+                      LucideIcons.chevron_down,
+                      size: 12,
+                      color: palette.muted,
+                    ),
+                  ],
+                ],
+              ),
             ),
           ),
         );
