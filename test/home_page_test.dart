@@ -616,6 +616,106 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('听书首屏分类流失败时明确报错并可重试，不调用搜索兜底', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(320, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    addTearDown(() => tester.pumpWidget(const SizedBox.shrink()));
+    final homepageOffsets = <int>[];
+    final audioSearchOffsets = <int>[];
+    final searchCalls = <String>[];
+    var audioStreamAttempts = 0;
+    MediaItem audio(String id) => MediaItem(
+      id: id,
+      title: '听书 $id',
+      cover: '',
+      author: '',
+      badge: '',
+      ep: '',
+      kind: 'audio',
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          homeProvider.overrideWith(
+            () => HomeNotifier(
+              initialTabIndex: HomeNotifier.tabs.indexOf('听书'),
+              usesLocalTabs: true,
+              homepageLoader:
+                  ({int tabType = 2, int offset = 0, String? sessionId}) async {
+                    if (tabType != 5) {
+                      return const HomepagePage(
+                        items: [],
+                        nextOffset: null,
+                        sessionId: null,
+                      );
+                    }
+                    homepageOffsets.add(offset);
+                    audioStreamAttempts++;
+                    if (audioStreamAttempts == 1) {
+                      throw StateError('听书分类流暂时不可用');
+                    }
+                    return HomepagePage(
+                      items: [
+                        for (var index = 0; index < 12; index++)
+                          audio('retry-$index'),
+                      ],
+                      cells: const [
+                        HomeCell(
+                          showType: 337,
+                          name: '听书',
+                          id: '',
+                          style: {},
+                          items: [],
+                          children: [],
+                        ),
+                      ],
+                      nextOffset: null,
+                      sessionId: null,
+                      answeredTabType: 5,
+                      tabScoped: true,
+                    );
+                  },
+              searchLoader: (query, {int page = 1}) async {
+                searchCalls.add(query);
+                return const [];
+              },
+              audioSearchLoader: ({int offset = 0}) async {
+                audioSearchOffsets.add(offset);
+                return const [];
+              },
+            ),
+          ),
+        ],
+        child: const MaterialApp(home: HomePage()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(HomePage)),
+    );
+    expect(audioStreamAttempts, 1);
+    expect(container.read(homeProvider).items, isEmpty);
+    expect(container.read(homeProvider).error, '加载失败，请稍后重试');
+    expect(find.text('暂时无法加载听书，稍后再试一次。'), findsOneWidget);
+    expect(find.text('加载失败，请稍后重试'), findsOneWidget);
+    expect(audioSearchOffsets, isEmpty);
+    expect(searchCalls, isEmpty);
+
+    await tester.ensureVisible(find.text('重试'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('重试'));
+    await tester.pumpAndSettle();
+
+    expect(audioStreamAttempts, 2);
+    expect(homepageOffsets, [0, 0]);
+    expect(find.text('听书 retry-0'), findsOneWidget);
+    expect(find.text('暂时无法加载听书，稍后再试一次。'), findsNothing);
+    expect(audioSearchOffsets, isEmpty, reason: '重试仍只走分类流');
+    expect(searchCalls, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('two initial empty pages continue loading until items appear', (
     tester,
   ) async {
