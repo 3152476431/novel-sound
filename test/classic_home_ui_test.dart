@@ -3,7 +3,6 @@ import 'dart:ui' show Tristate;
 
 import 'package:flutter_lucide/flutter_lucide.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -368,7 +367,7 @@ void main() {
         ),
       );
       expect(find.byType(HomeRankShelf), findsNothing);
-      expect(find.text('排行榜'), findsOneWidget);
+      expect(find.text('排行榜'), findsNothing);
       expect(find.byType(HomeSectionLabel), findsNothing);
       expect(find.byType(HomeCode), findsNothing);
       expect(find.text('完整榜单'), findsNothing);
@@ -699,23 +698,23 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
 
-    // 标题行紧接频道栏，保留适度留白。
-    final tabText = tester.getRect(find.text('推荐').first);
-    final title = tester.getRect(find.text('排行榜').first);
-    final gap = title.top - tabText.bottom;
-    expect(gap, lessThanOrEqualTo(24), reason: '标签到排行榜标题空出了 $gap dp');
-    expect(gap, greaterThan(12), reason: '压得太狠会贴着标签文字');
+    // 排行榜标题不再绘制，榜签行以 8dp 留白紧接频道栏。
+    final tabBar = tester.getRect(find.byType(ClassicHomeTabBar));
+    final rankViewport = tester.getRect(_rankTabViewport());
+    expect(rankViewport.top - tabBar.bottom, closeTo(8, 0.01));
+    expect(find.text('排行榜'), findsNothing);
+    expect(_moreRect(tester).center.dy, closeTo(rankViewport.center.dy, 0.01));
 
-    // 非「推荐」分类不再用分类名当分区头：网格就是第一段。排行榜区块自己的
-    // 标题（「排行榜」）仍在，但页面里不应再出现第二个「小说」。
+    // 非「推荐」分类不再用分类名当分区头：网格就是第一段，页面里也不应再
+    // 出现第二个「小说」。
     await tester.tap(find.byKey(const ValueKey('home_category_1')));
     await tester.pumpAndSettle();
     expect(find.text('小说'), findsOneWidget);
-    expect(find.text('排行榜'), findsOneWidget);
+    expect(find.text('排行榜'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('排行榜标题与更多独占首行，榜签胶囊位于次行且保留 48dp 热区', (tester) async {
+  testWidgets('不绘制排行榜标题，更多与榜签同行居右且保留 48dp 热区', (tester) async {
     await tester.binding.setSurfaceSize(const Size(390, 844));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     addTearDown(() => tester.pumpWidget(const SizedBox.shrink()));
@@ -746,7 +745,6 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
 
-    final title = tester.getRect(find.text('排行榜').first);
     final more = _moreRect(tester);
     final board = _boardWell(tester, '推荐榜');
     final viewport = tester.getRect(_rankTabViewport());
@@ -754,9 +752,13 @@ void main() {
       find.byKey(const ValueKey('rank:book:榜书-1')),
     );
 
-    expect(title.center.dy, closeTo(more.center.dy, 1));
-    expect(board.top, greaterThanOrEqualTo(more.bottom));
-    expect(viewport.top, closeTo(more.bottom, 0.01), reason: '榜签行紧接标题行');
+    expect(find.text('排行榜'), findsNothing);
+    expect(viewport.overlaps(more), isFalse, reason: '榜签视口不能覆盖更多热区');
+    expect(more.top, closeTo(viewport.top, 0.01));
+    expect(more.bottom, closeTo(viewport.bottom, 0.01));
+    expect(more.left, closeTo(viewport.right, 0.01));
+    expect(more.right, closeTo(390 - 16, 0.01));
+    expect(board.center.dy, closeTo(more.center.dy, 0.5));
     expect(firstCard.top, closeTo(viewport.bottom, 0.01));
     expect(board.height, 48);
     expect(more.width, 48);
@@ -801,53 +803,82 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('窄屏长排行榜标题省略显示且不挤压榜签或更多入口', (tester) async {
-    await tester.binding.setSurfaceSize(const Size(320, 800));
+  testWidgets('360dp 下四个三字榜签与行尾更多完整同排且不裁切', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(360, 800));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     addTearDown(() => tester.pumpWidget(const SizedBox.shrink()));
-    const longTitle = '这是一个非常非常长的排行榜标题';
-
-    for (final hasMultipleBoards in const [true, false]) {
-      await tester.pumpWidget(
-        _classic(
-          ClassicHomeRankRail(
-            key: ValueKey('long-title-$hasMultipleBoards'),
-            title: longTitle,
-            names: hasMultipleBoards ? const ['推荐榜', '完本榜'] : const ['推荐榜'],
-            selectedIndex: 0,
-            books: [_book(1)],
-            loading: false,
-            onSelect: (_) {},
-            onOpen: (_) {},
-            onMore: () {},
-          ),
+    const names = ['推荐榜', '完本榜', '巅峰榜', '口碑榜'];
+    await tester.pumpWidget(
+      _classic(
+        ClassicHomeRankRail(
+          title: '排行榜',
+          names: names,
+          selectedIndex: names.length - 1,
+          books: [_book(1)],
+          loading: false,
+          onSelect: (_) {},
+          onOpen: (_) {},
+          onMore: () {},
         ),
-      );
+      ),
+    );
 
-      expect(tester.takeException(), isNull);
-      final title = find.text(longTitle);
-      final titleWidget = tester.widget<Text>(title);
-      expect(titleWidget.maxLines, 1);
-      expect(titleWidget.overflow, TextOverflow.ellipsis);
-      expect(
-        tester.renderObject<RenderParagraph>(title).didExceedMaxLines,
-        isTrue,
-        reason: '320dp 下长标题必须实际发生省略',
-      );
-      final titleRect = tester.getRect(title);
-      final moreRect = _moreRect(tester);
-      expect(titleRect.right, lessThan(moreRect.left));
-      expect(moreRect.width, 48);
-      expect(moreRect.height, 48);
-      if (hasMultipleBoards) {
-        final viewport = tester.getRect(_rankTabViewport());
-        expect(viewport.top, closeTo(moreRect.bottom, 0.01));
-        expect(_boardWell(tester, '推荐榜').height, 48);
-        expect(_boardChip(tester, '推荐榜').height, 36);
-      } else {
-        expect(_rankTabViewport(), findsNothing);
-      }
+    final viewport = tester.getRect(_rankTabViewport());
+    final more = _moreRect(tester);
+    expect(tester.takeException(), isNull);
+    expect(find.text('排行榜'), findsNothing);
+    for (final name in names) {
+      final well = _boardWell(tester, name);
+      expect(well.height, 48);
+      expect(well.left, greaterThanOrEqualTo(viewport.left));
+      expect(well.right, lessThanOrEqualTo(viewport.right + 0.01));
     }
+    final selected = _boardChip(tester, names.last);
+    expect(selected.height, 36);
+    expect(selected.right, lessThanOrEqualTo(viewport.right + 0.01));
+    expect(find.text(names.last).hitTestable(), findsOneWidget);
+    expect(viewport.overlaps(more), isFalse);
+    expect(more.top, closeTo(viewport.top, 0.01));
+    expect(more.bottom, closeTo(viewport.bottom, 0.01));
+    expect(more.left, closeTo(viewport.right, 0.01));
+  });
+
+  testWidgets('单榜单也渲染榜签与更多入口，卡片紧接同一行', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(390, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    addTearDown(() => tester.pumpWidget(const SizedBox.shrink()));
+    var opened = 0;
+    await tester.pumpWidget(
+      _classic(
+        ClassicHomeRankRail(
+          title: '排行榜',
+          names: const ['推荐榜'],
+          selectedIndex: 0,
+          books: [for (var i = 1; i <= 3; i++) _book(i)],
+          loading: false,
+          onSelect: (_) {},
+          onOpen: (_) => opened++,
+          onMore: () {},
+        ),
+      ),
+    );
+    final viewport = tester.getRect(_rankTabViewport());
+    final more = _moreRect(tester);
+    final well = _boardWell(tester, '推荐榜');
+    final card = tester.getRect(find.byKey(const ValueKey('rank:book:榜书-1')));
+    expect(find.text('排行榜'), findsNothing);
+    expect(well.left, closeTo(viewport.left, 0.01));
+    expect(well.height, 48);
+    expect(_boardChip(tester, '推荐榜').height, 36);
+    expect(more.top, closeTo(viewport.top, 0.01));
+    expect(more.left, closeTo(viewport.right, 0.01));
+    expect(card.top, closeTo(viewport.bottom, 0.01));
+    final lastCard = tester.getRect(
+      find.byKey(const ValueKey('rank:book:榜书-3')),
+    );
+    await tester.tapAt(Offset(lastCard.right - 10, lastCard.top + 4));
+    expect(opened, 1, reason: '最后一张卡片顶部的点击被「更多」热区截获');
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('多榜单横向滚到底时，最后一个标签的点击不被「更多」截获', (tester) async {
@@ -878,38 +909,6 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('单榜单不渲染标签行，标题到卡片保持紧凑', (tester) async {
-    await tester.binding.setSurfaceSize(const Size(390, 800));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
-    addTearDown(() => tester.pumpWidget(const SizedBox.shrink()));
-    var opened = 0;
-    await tester.pumpWidget(
-      _classic(
-        ClassicHomeRankRail(
-          title: '排行榜',
-          names: const ['推荐榜'],
-          selectedIndex: 0,
-          books: [for (var i = 1; i <= 3; i++) _book(i)],
-          loading: false,
-          onSelect: (_) {},
-          onOpen: (_) => opened++,
-          onMore: () {},
-        ),
-      ),
-    );
-    expect(find.text('推荐榜'), findsNothing);
-    final title = tester.getRect(find.text('排行榜'));
-    final card = tester.getRect(find.byKey(const ValueKey('rank:book:榜书-1')));
-    final gap = card.top - title.bottom;
-    expect(gap, inInclusiveRange(8, 32), reason: '单榜单标题到卡片空出了 $gap dp');
-    final lastCard = tester.getRect(
-      find.byKey(const ValueKey('rank:book:榜书-3')),
-    );
-    await tester.tapAt(Offset(lastCard.right - 10, lastCard.top + 4));
-    expect(opened, 1, reason: '最后一张卡片顶部的点击被「更多」热区截获');
-    expect(tester.takeException(), isNull);
-  });
-
   testWidgets('榜签从页面 gutter 起排，滚至末项后与更多入口分别可点', (tester) async {
     await tester.binding.setSurfaceSize(const Size(390, 800));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -930,25 +929,30 @@ void main() {
         ),
       ),
     );
-    final title = tester.getRect(find.text('排行榜'));
     final viewport = tester.getRect(_rankTabViewport());
     final first = tester.getRect(find.text('榜单1'));
     final firstInk = _boardWell(tester, '榜单1');
     final firstCard = tester.getRect(
       find.byKey(const ValueKey('rank:book:榜书-1')),
     );
-    final gutter = title.left;
-    expect(firstInk.left, closeTo(gutter, 0.01), reason: '首个榜签热区从 gutter 开始');
+    expect(
+      firstInk.left,
+      closeTo(viewport.left, 0.01),
+      reason: '首个榜签热区从 gutter 开始',
+    );
     expect(first.left, closeTo(firstInk.left + 14, 0.01));
-    expect(firstCard.left, closeTo(gutter, 0.01));
+    expect(firstCard.left, closeTo(viewport.left, 0.01));
 
     final moreRect = _moreRect(tester);
-    expect(viewport.top, closeTo(moreRect.bottom, 0.01));
+    expect(viewport.top, closeTo(moreRect.top, 0.01));
+    expect(viewport.bottom, closeTo(moreRect.bottom, 0.01));
+    expect(viewport.right, closeTo(moreRect.left, 0.01));
+    expect(viewport.overlaps(moreRect), isFalse);
     await tester.drag(find.text('榜单1'), const Offset(-1200, 0));
     await tester.pumpAndSettle();
     final last = tester.getRect(find.text('榜单9'));
     final lastInk = _boardWell(tester, '榜单9');
-    expect(lastInk.right, closeTo(viewport.right - gutter, 0.01));
+    expect(lastInk.right, closeTo(viewport.right, 0.01));
     expect(last.right, closeTo(lastInk.right - 14, 0.01));
 
     await tester.tapAt(Offset(moreRect.center.dx, moreRect.top + 6));
@@ -982,7 +986,9 @@ void main() {
     );
     final moreRect = _moreRect(tester);
     final viewport = tester.getRect(_rankTabViewport());
-    expect(viewport.top, greaterThanOrEqualTo(moreRect.bottom));
+    expect(moreRect.top, closeTo(viewport.top, 0.01));
+    expect(moreRect.bottom, closeTo(viewport.bottom, 0.01));
+    expect(moreRect.left, closeTo(viewport.right, 0.01));
     expect(viewport.overlaps(moreRect), isFalse, reason: '榜签视口不能覆盖更多热区');
     await tester.tap(find.text(boardNames.first));
     expect(selected, 0, reason: '首个榜签必须可以选择');
@@ -1035,7 +1041,7 @@ void main() {
     final first = _boardWell(tester, boardNames.first);
     final second = _boardWell(tester, boardNames[1]);
     final gap = Offset((first.right + second.left) / 2, first.center.dy);
-    expect(second.left - first.right, closeTo(8, 0.01));
+    expect(second.left - first.right, closeTo(4, 0.01));
     expect(viewport.contains(gap), isTrue, reason: '拖动起点必须在标签视口内的空隙');
     await tester.dragFrom(gap, const Offset(-120, 0));
     await tester.pumpAndSettle();
@@ -1074,7 +1080,7 @@ void main() {
     final second = _boardWell(tester, boardNames[1], occurrence: 1);
     expect(
       second.left,
-      closeTo(first.right + 8, 0.01),
+      closeTo(first.right + 4, 0.01),
       reason: 'occurrence 必须区分先后：第二个标签紧跟在第一个之后',
     );
     expect(first.width, greaterThanOrEqualTo(48));
@@ -1086,7 +1092,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('RTL 下榜签从右侧 gutter 起排且间距保持 8dp', (tester) async {
+  testWidgets('RTL 下榜签从右侧 gutter 起排，更多位于行尾且间距保持 4dp', (tester) async {
     await tester.binding.setSurfaceSize(const Size(390, 800));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     addTearDown(() => tester.pumpWidget(const SizedBox.shrink()));
@@ -1108,10 +1114,14 @@ void main() {
       ),
     );
     final viewport = tester.getRect(_rankTabViewport());
+    final more = _moreRect(tester);
     final first = _boardWell(tester, '推荐榜');
     final second = _boardWell(tester, '完本榜');
-    expect(first.right, closeTo(viewport.right - 16, 0.01));
-    expect(second.right, closeTo(first.left - 8, 0.01));
+    expect(first.right, closeTo(viewport.right, 0.01));
+    expect(second.right, closeTo(first.left - 4, 0.01));
+    expect(more.right, closeTo(viewport.left, 0.01));
+    expect(more.left, closeTo(16, 0.01));
+    expect(more.center.dy, closeTo(viewport.center.dy, 0.01));
     expect(tester.takeException(), isNull);
   });
 
@@ -1139,7 +1149,8 @@ void main() {
     final moreRect = _moreRect(tester);
     final viewport = tester.getRect(_rankTabViewport());
     expect(moreRect.height, greaterThanOrEqualTo(48));
-    expect(viewport.top, greaterThanOrEqualTo(moreRect.bottom));
+    expect(viewport.top, closeTo(moreRect.top, 0.01));
+    expect(viewport.bottom, closeTo(moreRect.bottom, 0.01));
     await tester.tapAt(Offset(moreRect.center.dx, moreRect.top + 2));
     expect(more, 1, reason: '「更多」热区上沿必须可点');
     await tester.tapAt(Offset(moreRect.center.dx, moreRect.bottom - 2));
@@ -1190,7 +1201,9 @@ void main() {
     expect(firstInk.height, 48, reason: '文字缩小后标签热区仍为 48dp 高');
     final moreRect = _moreRect(tester);
     final viewport = tester.getRect(_rankTabViewport());
-    expect(viewport.top, greaterThanOrEqualTo(moreRect.bottom));
+    expect(moreRect.top, closeTo(viewport.top, 0.01));
+    expect(moreRect.bottom, closeTo(viewport.bottom, 0.01));
+    expect(moreRect.left, closeTo(viewport.right, 0.01));
     await tester.tap(find.text('推荐'));
     await tester.tapAt(moreRect.center);
     expect(more, 1, reason: 'textScale 0.8 下「更多」热区仍可点');
@@ -1334,7 +1347,9 @@ void main() {
     );
     final viewport = tester.getRect(_rankTabViewport());
     final moreRect = _moreRect(tester);
-    expect(viewport.top, greaterThanOrEqualTo(moreRect.bottom));
+    expect(moreRect.top, closeTo(viewport.top, 0.01));
+    expect(moreRect.bottom, closeTo(viewport.bottom, 0.01));
+    expect(moreRect.left, closeTo(viewport.right, 0.01));
     expect(tester.getRect(find.text('榜单3')).right, lessThan(viewport.right));
     for (final dy in const [4.0, 24.0, 44.0]) {
       await tester.tapAt(Offset(moreRect.center.dx, moreRect.top + dy));
@@ -1370,7 +1385,7 @@ void main() {
         ),
       ),
     );
-    final titleTop = tester.getRect(find.text('排行榜')).top;
+    final railTop = tester.getRect(find.byType(ClassicHomeRankRail)).top;
     final railLeft = tester.getRect(find.text('推荐')).left;
     // 从榜签热区竖向拖动时，外层页面应赢得手势竞技场。
     await tester.dragFrom(
@@ -1379,8 +1394,8 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(
-      tester.getRect(find.text('排行榜')).top,
-      lessThan(titleTop - 100),
+      tester.getRect(find.byType(ClassicHomeRankRail)).top,
+      lessThan(railTop - 100),
       reason: '榜签行内的竖向拖动应滚动页面',
     );
     expect(
@@ -1418,9 +1433,12 @@ void main() {
       ),
     );
     final viewport = tester.getRect(_rankTabViewport());
-    expect(viewport.top, greaterThanOrEqualTo(_moreRect(tester).bottom));
+    final more = _moreRect(tester);
+    expect(more.top, closeTo(viewport.top, 0.01));
+    expect(more.bottom, closeTo(viewport.bottom, 0.01));
+    expect(more.left, closeTo(viewport.right, 0.01));
     final firstWell = _boardWell(tester, '榜');
-    expect(firstWell.left, closeTo(viewport.left + 16, 0.01));
+    expect(firstWell.left, closeTo(viewport.left, 0.01));
     expect(firstWell.height, 48);
     expect(firstWell.width, 48);
     expect(
@@ -1432,8 +1450,8 @@ void main() {
     final lastWell = _boardWell(tester, '终');
     expect(
       lastWell.right,
-      closeTo(viewport.right - 16, 0.01),
-      reason: '滚到末端后最后一个热区停在右侧 gutter',
+      closeTo(viewport.right, 0.01),
+      reason: '滚到末端后最后一个热区停在更多热区左侧',
     );
     expect(lastWell.height, 48);
     expect(tester.takeException(), isNull);
@@ -1457,23 +1475,23 @@ void main() {
         ),
       ),
     );
-    final title = tester.getRect(find.text('排行榜'));
     final viewport = tester.getRect(_rankTabViewport());
     final firstInk = _boardWell(tester, '推荐榜');
     expect(
       firstInk.left,
-      closeTo(title.left, 0.01),
+      closeTo(viewport.left, 0.01),
       reason: '2 个榜名时首个热区从 gutter 开始',
     );
     expect(
       _boardWell(tester, '完本榜').right,
-      lessThan(viewport.right - title.left),
+      lessThan(viewport.right),
       reason: '2 个榜名时不强行拉伸填满整行',
     );
+    expect(_moreRect(tester).left, closeTo(viewport.right, 0.01));
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('自定义 gutter 继续约束标题、榜签与卡片', (tester) async {
+  testWidgets('自定义 gutter 继续约束榜签、更多与卡片', (tester) async {
     await tester.binding.setSurfaceSize(const Size(390, 800));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     addTearDown(() => tester.pumpWidget(const SizedBox.shrink()));
@@ -1492,15 +1510,16 @@ void main() {
         ),
       ),
     );
-    final title = tester.getRect(find.text('排行榜'));
     final viewport = tester.getRect(_rankTabViewport());
+    final more = _moreRect(tester);
     final firstInk = _boardWell(tester, '推荐榜');
-    expect(title.left, 8, reason: '标题应使用传入的 gutter 8');
+    expect(viewport.left, 8, reason: '榜签视口应从 gutter 8 开始');
+    expect(more.right, closeTo(390 - 8, 0.01), reason: '更多入口应贴合 gutter 8');
     expect(firstInk.left, 8, reason: '榜签热区应从 gutter 8 开始');
     expect(tester.getRect(find.text('推荐榜')).left, closeTo(8 + 14, 0.01));
     expect(
       _boardWell(tester, '完本榜').right,
-      lessThan(viewport.right - 8),
+      lessThan(viewport.right),
       reason: '两个榜签不应拉伸填满视口',
     );
     expect(
@@ -1531,7 +1550,7 @@ void main() {
     );
     final viewport = tester.getRect(_rankTabViewport());
     final firstWell = _boardWell(tester, '榜');
-    expect(firstWell.left, closeTo(viewport.left + 16, 0.01));
+    expect(firstWell.left, closeTo(viewport.left, 0.01));
     expect(firstWell.width, 48);
     expect(firstWell.height, 48);
     expect(
@@ -1563,7 +1582,7 @@ void main() {
     await tester.drag(find.text('榜'), const Offset(-1600, 0));
     await tester.pumpAndSettle();
     final lastWell = _boardWell(tester, '终');
-    expect(lastWell.right, closeTo(viewport.right - 16, 0.01));
+    expect(lastWell.right, closeTo(viewport.right, 0.01));
     expect(lastWell.height, 48);
     expect(tester.takeException(), isNull);
   });
@@ -1598,15 +1617,15 @@ void main() {
       final viewport = tester.getRect(_rankTabViewport());
       expect(
         _boardWell(tester, '榜单1').left,
-        closeTo(viewport.left + 16, 0.01),
+        closeTo(viewport.left, 0.01),
         reason: 'textScale $scale：首个热区从 gutter 开始',
       );
       await tester.drag(find.text('榜单1'), const Offset(-1600, 0));
       await tester.pumpAndSettle();
       expect(
         _boardWell(tester, '榜单9').right,
-        closeTo(viewport.right - 16, 0.01),
-        reason: 'textScale $scale：末个热区停在右侧 gutter',
+        closeTo(viewport.right, 0.01),
+        reason: 'textScale $scale：末个热区停在更多热区左侧',
       );
       expect(tester.takeException(), isNull);
     }
@@ -1651,7 +1670,10 @@ void main() {
     final firstWell = _boardWell(tester, '推荐');
     final firstChip = _boardChip(tester, '推荐');
     final firstText = tester.getRect(find.text('推荐'));
-    expect(viewport.top, greaterThanOrEqualTo(_moreRect(tester).bottom));
+    final more = _moreRect(tester);
+    expect(more.top, closeTo(viewport.top, 0.01));
+    expect(more.bottom, closeTo(viewport.bottom, 0.01));
+    expect(more.left, closeTo(viewport.right, 0.01));
     expect(firstWell.height, 48);
     expect(firstWell.width, greaterThanOrEqualTo(48));
     expect(firstChip.height, 36);
@@ -1676,8 +1698,8 @@ void main() {
     final lastWell = _boardWell(tester, '完结');
     expect(
       lastWell.right,
-      closeTo(viewport.right - 16, 0.01),
-      reason: '2.0× 下滚到末端仍停在右侧 gutter',
+      closeTo(viewport.right, 0.01),
+      reason: '2.0× 下滚到末端仍停在更多热区左侧',
     );
     expect(lastWell.height, 48);
     expect(tester.takeException(), isNull);
@@ -1702,15 +1724,18 @@ void main() {
       ),
     );
     final viewport = tester.getRect(_rankTabViewport());
-    expect(viewport.top, greaterThanOrEqualTo(_moreRect(tester).bottom));
-    expect(_boardWell(tester, '榜单1').left, closeTo(viewport.left + 16, 0.01));
+    final more = _moreRect(tester);
+    expect(more.top, closeTo(viewport.top, 0.01));
+    expect(more.bottom, closeTo(viewport.bottom, 0.01));
+    expect(more.left, closeTo(viewport.right, 0.01));
+    expect(_boardWell(tester, '榜单1').left, closeTo(viewport.left, 0.01));
     await tester.drag(find.text('榜单1'), const Offset(-1600, 0));
     await tester.pumpAndSettle();
-    expect(_boardWell(tester, '榜单9').right, closeTo(viewport.right - 16, 0.01));
+    expect(_boardWell(tester, '榜单9').right, closeTo(viewport.right, 0.01));
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('loading 态榜签行仍可横滑且与标题行分离', (tester) async {
+  testWidgets('loading 态榜签行与更多同行且仍可横滑', (tester) async {
     await tester.binding.setSurfaceSize(const Size(390, 800));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     addTearDown(() => tester.pumpWidget(const SizedBox.shrink()));
@@ -1729,22 +1754,25 @@ void main() {
       ),
     );
     final viewport = tester.getRect(_rankTabViewport());
-    expect(viewport.top, greaterThanOrEqualTo(_moreRect(tester).bottom));
-    expect(_boardWell(tester, '榜单1').left, closeTo(viewport.left + 16, 0.01));
+    final more = _moreRect(tester);
+    expect(more.top, closeTo(viewport.top, 0.01));
+    expect(more.bottom, closeTo(viewport.bottom, 0.01));
+    expect(more.left, closeTo(viewport.right, 0.01));
+    expect(_boardWell(tester, '榜单1').left, closeTo(viewport.left, 0.01));
     await tester.drag(find.text('榜单1'), const Offset(-1600, 0));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 800));
-    expect(_boardWell(tester, '榜单9').right, closeTo(viewport.right - 16, 0.01));
+    expect(_boardWell(tester, '榜单9').right, closeTo(viewport.right, 0.01));
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('空榜名与单榜名的 loading 态都不渲染标签行且不崩', (tester) async {
+  testWidgets('loading 态空榜名隐藏榜签，单榜名保留榜签，更多入口始终存在', (tester) async {
     await tester.binding.setSurfaceSize(const Size(390, 800));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     addTearDown(() => tester.pumpWidget(const SizedBox.shrink()));
-    // 数据未到时 names 可能是空列表（homeRankNames 返回空）或单个榜名：
-    // 都不满足 names.length > 1，不应出现标签行；loading 分支只画转圈，
-    // 卡片列表也不存在。转圈是无限动画，用 pump 而不是 pumpAndSettle。
+    // 数据未到时 names 可能是空列表或单个榜名：空列表不画榜签，单榜名仍保留
+    // 榜签来标识当前榜单；loading 分支只画转圈，卡片列表也不存在。转圈是
+    // 无限动画，用 pump 而不是 pumpAndSettle。
     final cases = <(String, List<String>)>[
       ('empty', const []),
       ('single', const ['推荐榜']),
@@ -1766,17 +1794,22 @@ void main() {
         ),
       );
       await tester.pump();
-      expect(
-        _rankTabViewport(),
-        findsNothing,
-        reason: '$label：少于 2 个榜名不应渲染标签行',
-      );
+      if (names.isEmpty) {
+        expect(_rankTabViewport(), findsNothing, reason: '$label：空榜名不渲染榜签');
+      } else {
+        final viewport = tester.getRect(_rankTabViewport());
+        expect(_boardWell(tester, names.single).height, 48);
+        expect(_boardWell(tester, names.single).left, viewport.left);
+      }
       expect(
         find.byKey(const Key('classic_home_rank_rail')),
         findsNothing,
         reason: '$label：loading 态不应渲染卡片列表',
       );
-      expect(find.text('排行榜'), findsOneWidget);
+      final more = _moreRect(tester);
+      expect(more.width, 48);
+      expect(more.height, 48);
+      expect(find.text('排行榜'), findsNothing);
       expect(tester.takeException(), isNull);
     }
   });
