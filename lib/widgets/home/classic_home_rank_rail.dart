@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_lucide/flutter_lucide.dart';
 
@@ -13,6 +15,8 @@ const double _rankCardGap = 12;
 /// 最小触控尺寸（Material 48dp）：「更多」与榜单标签共用。
 const double _minTapSize = 48;
 const double _moreGap = 12;
+const double _titleMaxWidth = 180;
+const double _titleWidthShare = 0.4;
 
 /// 选中态下划线的尺寸与到文字的间距（Stack 总高 = 文字 + 两者之和）。
 const double _boardIndicatorHeight = 2;
@@ -58,39 +62,63 @@ class ClassicHomeRankRail extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        SizedBox(
-          height: _minTapSize,
-          child: Row(
-            children: [
-              SizedBox(width: gutter),
-              Text(
-                title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 19,
-                  height: 1.25,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: -0.3,
-                  color: HomePalette.of(context).ink,
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final minimumChromeWidth =
+                gutter * 2 +
+                _moreGap * 2 +
+                _minTapSize +
+                (names.length > 1 ? _minTapSize : 0);
+            final availableTitleWidth =
+                constraints.maxWidth - minimumChromeWidth;
+            final maxTitleWidth = math.max(
+              0.0,
+              math.min(
+                _titleMaxWidth,
+                math.min(
+                  constraints.maxWidth * _titleWidthShare,
+                  availableTitleWidth,
                 ),
               ),
-              const SizedBox(width: _moreGap),
-              if (names.length > 1)
-                Expanded(
-                  child: _BoardNames(
-                    names: names,
-                    selectedIndex: selectedIndex,
-                    onSelect: onSelect,
+            );
+            return SizedBox(
+              height: _minTapSize,
+              child: Row(
+                children: [
+                  SizedBox(width: gutter),
+                  ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: maxTitleWidth),
+                    child: Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 19,
+                        height: 1.25,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.3,
+                        color: HomePalette.of(context).ink,
+                      ),
+                    ),
                   ),
-                )
-              else
-                const Spacer(),
-              const SizedBox(width: _moreGap),
-              ClassicHomeBlockMore(onTap: onMore),
-              SizedBox(width: gutter),
-            ],
-          ),
+                  const SizedBox(width: _moreGap),
+                  if (names.length > 1)
+                    Expanded(
+                      child: _BoardNames(
+                        names: names,
+                        selectedIndex: selectedIndex,
+                        onSelect: onSelect,
+                      ),
+                    )
+                  else
+                    const Spacer(),
+                  const SizedBox(width: _moreGap),
+                  ClassicHomeBlockMore(onTap: onMore),
+                  SizedBox(width: gutter),
+                ],
+              ),
+            );
+          },
         ),
         if (loading)
           SizedBox(

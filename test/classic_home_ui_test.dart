@@ -769,6 +769,47 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('窄屏长排行榜标题省略显示且不挤压榜签或更多入口', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(320, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    addTearDown(() => tester.pumpWidget(const SizedBox.shrink()));
+    const longTitle = '这是一个非常非常长的排行榜标题';
+
+    for (final hasMultipleBoards in const [true, false]) {
+      await tester.pumpWidget(
+        _classic(
+          ClassicHomeRankRail(
+            key: ValueKey('long-title-$hasMultipleBoards'),
+            title: longTitle,
+            names: hasMultipleBoards ? const ['推荐榜', '完本榜'] : const ['推荐榜'],
+            selectedIndex: 0,
+            books: [_book(1)],
+            loading: false,
+            onSelect: (_) {},
+            onOpen: (_) {},
+            onMore: () {},
+          ),
+        ),
+      );
+
+      expect(tester.takeException(), isNull);
+      final title = find.text(longTitle);
+      final titleWidget = tester.widget<Text>(title);
+      expect(titleWidget.maxLines, 1);
+      expect(titleWidget.overflow, TextOverflow.ellipsis);
+      final titleRect = tester.getRect(title);
+      final moreRect = _moreRect(tester);
+      expect(titleRect.right, lessThan(moreRect.left));
+      if (hasMultipleBoards) {
+        final viewport = tester.getRect(_rankTabViewport());
+        expect(viewport.width, greaterThanOrEqualTo(48));
+        expect(viewport.right, closeTo(moreRect.left - 12, 1));
+      } else {
+        expect(_rankTabViewport(), findsNothing);
+      }
+    }
+  });
+
   testWidgets('多榜单横向滚到底时，最后一个标签的点击不被「更多」截获', (tester) async {
     await tester.binding.setSurfaceSize(const Size(360, 800));
     addTearDown(() => tester.binding.setSurfaceSize(null));
