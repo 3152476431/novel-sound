@@ -1002,11 +1002,11 @@ class HomeNotifier extends Notifier<HomeState> {
     return _initialFromSearch(searchName, kind, loaderFailure);
   }
 
-  /// 听书首屏只走分类流（`tab_type=5`）。
+  /// 听书首屏只走分类流（`tab_type=5` 的 `cell/change` / series-feed）。
   ///
   /// 请求失败、上游回答的是别的分类、或这一页没有可用卡片时直接抛错，由
   /// `load()` 落成首屏错误态并给出重试入口；不再调用听书搜索接口兜底。
-  /// 首屏之后的续页仍由 [_loadAudioNext] 走听书搜索的独立游标。
+  /// 续页由 [_loadAudioNext] 继续走同一分类流的 `next_offset` / `session_id`。
   Future<_FetchedFeed> _loadAudioInitial(int? tabType) async {
     if (tabType == null) {
       throw StateError('听书分类没有可请求的分类流');
@@ -1034,8 +1034,7 @@ class HomeNotifier extends Notifier<HomeState> {
       sessionId: page.sessionId,
       searchPage: 0,
       recommendExhausted: !canAdvance,
-      // 续页由听书搜索游标独立推进，与首页分类流游标无关。
-      hasMore: true,
+      hasMore: canAdvance,
     );
   }
 
@@ -1411,30 +1410,39 @@ class HomeNotifier extends Notifier<HomeState> {
     );
   }
 
+  /// 听书续页：继续走 `tab_type=5` 分类流，用 `next_offset` / `session_id`
+  /// 游标，不再调用听书搜索接口。
+  ///
+  /// 请求/归属失败时直接抛错：`loadMore()` 会保留已加载内容并落成流尾重试态，
+  /// `retryLoadMore()` 用同一个 `feed.offset` / `feed.sessionId` 重试，不会
+  /// 退回首屏数据。
   Future<_FetchedFeed> _loadAudioNext(_TabFeed feed) async {
-    const searchName = '听书';
-    final offset = feed.searchOffsets[searchName] ?? 0;
-    final searchTabs = await _requestAudioSearch(offset: offset);
-    final items = _searchItems(searchTabs, searchName, 'audio');
-    final progress = _searchProgress(
-      searchTabs,
-      searchName,
-      items,
+    const tabType = 5;
+    final offset = feed.offset;
+    final page = await _fetchHomepage(
+      tabType: tabType,
       offset: offset,
+      sessionId: feed.sessionId,
+    );
+    if (!_answersTab(page, tabType, 'audio')) {
+      throw StateError('响应不属于 tab_type=$tabType');
+    }
+    final items = _forceKind(page.items, 'audio');
+    final nextOffset = page.nextOffset;
+    final canAdvance = nextOffset != null && nextOffset > offset;
+    AppLog.d(
+      'home',
+      '听书续页 offset=$offset items=${items.length} '
+          'next=${canAdvance ? nextOffset : null} '
+          'session=${page.sessionId ?? feed.sessionId}',
     );
     return _FetchedFeed(
       items: items,
-      nextOffset: null,
-      sessionId: feed.sessionId,
-      searchPage: feed.searchPage + 1,
-      searchOffsets: {
-        ...feed.searchOffsets,
-        if (progress.nextOffset != null) searchName: progress.nextOffset!,
-      },
-      searchCanAdvance: progress.hasCursor,
-      audioSearchExhausted: !progress.hasMore,
-      recommendExhausted: true,
-      hasMore: progress.hasMore,
+      nextOffset: canAdvance ? nextOffset : null,
+      sessionId: page.sessionId ?? feed.sessionId,
+      searchPage: feed.searchPage,
+      recommendExhausted: !canAdvance,
+      hasMore: canAdvance,
     );
   }
 

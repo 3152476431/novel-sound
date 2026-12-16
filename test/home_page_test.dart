@@ -511,9 +511,9 @@ void main() {
     await tester.binding.setSurfaceSize(const Size(320, 600));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     addTearDown(() => tester.pumpWidget(const SizedBox.shrink()));
-    final offsets = <int>[];
+    final homepageRequests = <({int offset, String? sessionId})>[];
     final audioOffsets = <int>[];
-    var audioSearchFailed = false;
+    var failedAt12 = false;
     MediaItem audio(String id) => MediaItem(
       id: id,
       title: '听书 $id',
@@ -539,46 +539,56 @@ void main() {
                         sessionId: null,
                       );
                     }
-                    offsets.add(offset);
-                    if (offset != 0) throw StateError('不应使用听书首页游标');
-                    return HomepagePage(
-                      items: [
-                        if (offset == 0)
+                    homepageRequests.add((
+                      offset: offset,
+                      sessionId: sessionId,
+                    ));
+                    if (offset == 0) {
+                      return HomepagePage(
+                        items: [
                           for (var index = 0; index < 12; index++)
-                            audio('first-$index')
-                        else
-                          audio('second-0'),
-                      ],
-                      cells: const [
-                        HomeCell(
-                          showType: 337,
-                          name: '听书',
-                          id: '',
-                          style: {},
-                          items: [],
-                          children: [],
-                        ),
-                      ],
-                      nextOffset: offset == 0 ? 12 : null,
+                            audio('first-$index'),
+                        ],
+                        cells: const [
+                          HomeCell(
+                            showType: 337,
+                            name: '听书',
+                            id: '',
+                            style: {},
+                            items: [],
+                            children: [],
+                          ),
+                        ],
+                        nextOffset: 12,
+                        sessionId: 'audio-session',
+                        answeredTabType: 5,
+                        tabScoped: true,
+                      );
+                    }
+                    if (offset == 12 && !failedAt12) {
+                      failedAt12 = true;
+                      throw StateError('听书下一页暂时不可用');
+                    }
+                    if (offset == 12) {
+                      return HomepagePage(
+                        items: [audio('second-0')],
+                        cells: const [],
+                        nextOffset: null,
+                        sessionId: 'audio-session',
+                        answeredTabType: 5,
+                        tabScoped: true,
+                      );
+                    }
+                    return const HomepagePage(
+                      items: [],
+                      nextOffset: null,
                       sessionId: null,
-                      answeredTabType: 5,
-                      tabScoped: true,
                     );
                   },
               searchLoader: (query, {int page = 1}) async => const [],
               audioSearchLoader: ({int offset = 0}) async {
                 audioOffsets.add(offset);
-                if (!audioSearchFailed) {
-                  audioSearchFailed = true;
-                  throw StateError('听书下一页暂时不可用');
-                }
-                return [
-                  SearchTab(
-                    title: '听书',
-                    items: [audio('second-0')],
-                    hasMore: false,
-                  ),
-                ];
+                return const [];
               },
             ),
           ),
@@ -600,16 +610,23 @@ void main() {
       const Offset(0, -2000),
     );
     await tester.pumpAndSettle();
-    expect(offsets, [0]);
-    expect(audioOffsets, [0]);
+    expect(homepageRequests, [
+      (offset: 0, sessionId: null),
+      (offset: 12, sessionId: 'audio-session'),
+    ]);
+    expect(audioOffsets, isEmpty, reason: '听书续页失败时不回退搜索');
     expect(find.text('加载失败，点击重试').hitTestable(), findsOneWidget);
     expect(find.text('暂时无法加载推荐，稍后再试一次。'), findsNothing);
     expect(container.read(homeProvider).items, hasLength(12));
 
     await tester.tap(find.text('加载失败，点击重试'));
     await tester.pumpAndSettle();
-    expect(offsets, [0]);
-    expect(audioOffsets, [0, 0]);
+    expect(homepageRequests, [
+      (offset: 0, sessionId: null),
+      (offset: 12, sessionId: 'audio-session'),
+      (offset: 12, sessionId: 'audio-session'),
+    ], reason: '重试必须用原 offset 与 session，不退回首屏');
+    expect(audioOffsets, isEmpty);
     expect(find.text('听书 second-0'), findsOneWidget);
     expect(find.text('加载失败，点击重试'), findsNothing);
     expect(container.read(homeProvider).items, hasLength(13));

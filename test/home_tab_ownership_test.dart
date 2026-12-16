@@ -127,30 +127,47 @@ void main() {
       expect(audioOffsets, isEmpty);
     });
 
-    test('听书续页忽略首页游标，只追加听书搜索结果', () async {
-      final homepageOffsets = <int>[];
+    test('听书续页使用分类流游标，只追加分类流结果，不调用搜索', () async {
+      final homepageRequests =
+          <({int tabType, int offset, String? sessionId})>[];
       final audioOffsets = <int>[];
       final provider = NotifierProvider<HomeNotifier, HomeState>(
         () => HomeNotifier(
           usesLocalTabs: true,
           homepageLoader:
               ({int tabType = 2, int offset = 0, String? sessionId}) async {
-                if (tabType == 2) {
-                  return _page(
-                    items: [_item('recommended')],
-                    cells: [_cell(384, '猜你喜欢')],
-                  );
-                }
                 if (tabType != 5) return _page(items: [], cells: []);
-                homepageOffsets.add(offset);
-                return _page(
-                  items: [_item('audio-1', kind: 'audio')],
-                  cells: [_cell(337, '听书')],
-                  nextOffset: 12,
-                  sessionId: 'session',
-                  answeredTabType: 5,
-                  tabScoped: true,
-                );
+                homepageRequests.add((
+                  tabType: tabType,
+                  offset: offset,
+                  sessionId: sessionId,
+                ));
+                return switch (offset) {
+                  0 => _page(
+                    items: [_item('audio-1', kind: 'audio')],
+                    cells: [_cell(337, '听书')],
+                    nextOffset: 12,
+                    sessionId: 'audio-session',
+                    answeredTabType: 5,
+                    tabScoped: true,
+                  ),
+                  12 => _page(
+                    items: [_item('audio-2', kind: 'audio')],
+                    cells: const [],
+                    nextOffset: 24,
+                    sessionId: 'audio-session',
+                    answeredTabType: 5,
+                    tabScoped: true,
+                  ),
+                  _ => _page(
+                    items: [_item('audio-3', kind: 'audio')],
+                    cells: const [],
+                    nextOffset: null,
+                    sessionId: 'audio-session',
+                    answeredTabType: 5,
+                    tabScoped: true,
+                  ),
+                };
               },
           searchLoader: (query, {int page = 1}) async => const [],
           audioSearchLoader: ({int offset = 0}) async {
@@ -158,11 +175,7 @@ void main() {
             return [
               SearchTab(
                 title: '听书',
-                items: offset == 0
-                    ? const []
-                    : [_item('audio-search-2', kind: 'audio')],
-                hasMore: offset == 0,
-                nextOffset: offset == 0 ? 10 : null,
+                items: [_item('audio-search', kind: 'audio')],
               ),
             ];
           },
@@ -173,25 +186,37 @@ void main() {
       final notifier = container.read(provider.notifier);
 
       await notifier.load();
+      // 「全部」推荐流为空时会走降级混排，其中包含听书搜索；这里只观察切到
+      // 听书分类之后的请求。
+      audioOffsets.clear();
       notifier.selectTab(audioIndex);
       await _flush();
       expect(container.read(provider).items.map((i) => i.id), ['audio-1']);
+      expect(homepageRequests, [(tabType: 5, offset: 0, sessionId: null)]);
 
       await notifier.loadMore();
       var state = container.read(provider);
-      expect(state.items.map((i) => i.id), [
-        'audio-1',
-      ], reason: '别的分类的下一页不能接在听书后面');
+      expect(state.items.map((i) => i.id), ['audio-1', 'audio-2']);
       expect(state.cells.map((c) => c.showType), [337]);
       expect(state.error, isNull);
-      expect(state.hasMore, isTrue, reason: '空听书页有前进游标时必须继续');
-      expect(homepageOffsets, [0], reason: '不会请求上游拒绝的听书首页续页');
-      expect(audioOffsets, [0]);
+      expect(state.hasMore, isTrue);
+      expect(homepageRequests.last, (
+        tabType: 5,
+        offset: 12,
+        sessionId: 'audio-session',
+      ));
+      expect(audioOffsets, isEmpty, reason: '听书续页不再调用搜索接口');
 
       await notifier.loadMore();
       state = container.read(provider);
-      expect(state.items.map((i) => i.id), ['audio-1', 'audio-search-2']);
-      expect(audioOffsets, [0, 10]);
+      expect(state.items.map((i) => i.id), ['audio-1', 'audio-2', 'audio-3']);
+      expect(homepageRequests.last, (
+        tabType: 5,
+        offset: 24,
+        sessionId: 'audio-session',
+      ));
+      expect(state.hasMore, isFalse);
+      expect(audioOffsets, isEmpty);
     });
   });
 
@@ -410,30 +435,37 @@ void main() {
   });
 
   group('the search fallback only borrows its own bucket', () {
-    test('听书不会借「综合」桶里的卡片', () async {
+    test('全部降级混排里的听书不会借「综合」桶里的卡片', () async {
+      final audioOffsets = <int>[];
       final provider = NotifierProvider<HomeNotifier, HomeState>(
         () => HomeNotifier(
           usesLocalTabs: true,
-          // 听书首屏分类流没有续页游标 → 翻页走听书搜索的独立游标（真实上游
-          // 就是这条路径）。
+          // 「全部」推荐流不可用时降级混排；听书来源仍走搜索，但只认自己
+          // 点名的桶，不能借「综合」桶里的推荐/小说卡片。
           homepageLoader:
               ({int tabType = 2, int offset = 0, String? sessionId}) async =>
-                  tabType == 5
-                  ? _page(
-                      items: [_item('audio-1', kind: 'audio')],
-                      cells: [_cell(337, '听书')],
-                      answeredTabType: 5,
-                      tabScoped: true,
-                    )
-                  : _page(items: [], cells: []),
-          // 搜索第 2 页只回「综合」，里面是推荐/小说卡片（这里故意标成 audio，
-          // 用来证明拦截靠的是分桶身份，而不是卡片自称的种类）。
-          searchLoader: (query, {int page = 1}) async => [
-            SearchTab(
-              title: '综合',
-              items: [_item('novel-in-mixed-bucket', kind: 'audio')],
-            ),
-          ],
+                  throw StateError('分类流不可用'),
+          searchLoader: (query, {int page = 1}) async => query == '短剧'
+              ? [
+                  SearchTab(
+                    title: '短剧',
+                    items: [_item('video-1', kind: 'video')],
+                  ),
+                ]
+              : const [],
+          audioSearchLoader: ({int offset = 0}) async {
+            audioOffsets.add(offset);
+            // 搜索第 2 页只回「综合」，里面是推荐/小说卡片（这里故意标成 audio，
+            // 用来证明拦截靠的是分桶身份，而不是卡片自称的种类）。
+            return [
+              SearchTab(
+                title: '综合',
+                items: [_item('novel-in-mixed-bucket', kind: 'audio')],
+              ),
+            ];
+          },
+          mangaSearchLoader: ({int offset = 0}) async => const [],
+          manjuSearchLoader: ({int offset = 0}) async => const [],
         ),
       );
       final container = ProviderContainer();
@@ -441,13 +473,9 @@ void main() {
       final notifier = container.read(provider.notifier);
 
       await notifier.load();
-      notifier.selectTab(audioIndex);
-      await _flush();
-      await notifier.loadMore();
 
-      expect(container.read(provider).items.map((i) => i.id), [
-        'audio-1',
-      ], reason: '混合桶里的书不能当成听书内容');
+      expect(container.read(provider).items.map((i) => i.id), ['video-1']);
+      expect(audioOffsets, [0]);
     });
 
     test('混合桶仍然可以喂书籍类（小说兜底不变）', () async {
@@ -493,9 +521,9 @@ void main() {
   });
 
   test('听书续页失败保留首屏，并从原游标重试', () async {
-    final homepageOffsets = <int>[];
+    final homepageRequests = <({int offset, String? sessionId})>[];
     final audioOffsets = <int>[];
-    var audioSearchAttempts = 0;
+    var attemptsAt12 = 0;
     final provider = NotifierProvider<HomeNotifier, HomeState>(
       () => HomeNotifier(
         usesLocalTabs: true,
@@ -503,17 +531,34 @@ void main() {
         homepageLoader:
             ({int tabType = 2, int offset = 0, String? sessionId}) async {
               if (tabType != 5) return _page(items: [], cells: []);
-              homepageOffsets.add(offset);
-              if (offset != 0) throw StateError('不应使用听书首页游标');
+              homepageRequests.add((offset: offset, sessionId: sessionId));
+              if (offset == 0) {
+                return _page(
+                  items: [_item('audio-first', kind: 'audio')],
+                  cells: [_cell(337, '听书')],
+                  nextOffset: 12,
+                  sessionId: 'audio-session',
+                  answeredTabType: 5,
+                  tabScoped: true,
+                );
+              }
+              if (offset == 12) {
+                if (attemptsAt12++ == 0) {
+                  throw StateError('听书分类流暂时不可用');
+                }
+                return _page(
+                  items: [_item('audio-second', kind: 'audio')],
+                  cells: const [],
+                  nextOffset: 24,
+                  sessionId: 'audio-session',
+                  answeredTabType: 5,
+                  tabScoped: true,
+                );
+              }
               return _page(
-                items: [
-                  _item(
-                    offset == 0 ? 'audio-first' : 'audio-second',
-                    kind: 'audio',
-                  ),
-                ],
-                cells: offset == 0 ? [_cell(337, '听书')] : const [],
-                nextOffset: offset == 0 ? 12 : null,
+                items: [_item('audio-third', kind: 'audio')],
+                cells: const [],
+                nextOffset: null,
                 sessionId: 'audio-session',
                 answeredTabType: 5,
                 tabScoped: true,
@@ -522,20 +567,10 @@ void main() {
         searchLoader: (query, {int page = 1}) async => const [],
         audioSearchLoader: ({int offset = 0}) async {
           audioOffsets.add(offset);
-          if (audioSearchAttempts++ == 0) {
-            throw StateError('听书搜索暂时不可用');
-          }
           return [
             SearchTab(
               title: '听书',
-              items: [
-                _item(
-                  offset == 0 ? 'audio-second' : 'audio-third',
-                  kind: 'audio',
-                ),
-              ],
-              hasMore: offset == 0,
-              nextOffset: offset == 0 ? 10 : null,
+              items: [_item('audio-search', kind: 'audio')],
             ),
           ];
         },
@@ -548,32 +583,41 @@ void main() {
     await notifier.load();
     await notifier.loadMore();
 
-    expect(homepageOffsets, [0]);
+    expect(homepageRequests, [
+      (offset: 0, sessionId: null),
+      (offset: 12, sessionId: 'audio-session'),
+    ]);
     expect(container.read(provider).items.map((item) => item.id), [
       'audio-first',
     ]);
     expect(container.read(provider).error, isNotNull);
     expect(container.read(provider).hasMore, isFalse);
+    expect(audioOffsets, isEmpty);
 
     await notifier.retryLoadMore();
 
-    expect(homepageOffsets, [0]);
-    expect(audioOffsets, [0, 0]);
+    expect(homepageRequests, [
+      (offset: 0, sessionId: null),
+      (offset: 12, sessionId: 'audio-session'),
+      (offset: 12, sessionId: 'audio-session'),
+    ], reason: '重试必须复用失败时的 offset 与 session，而不是退回首屏');
     expect(container.read(provider).items.map((item) => item.id), [
       'audio-first',
       'audio-second',
     ]);
     expect(container.read(provider).error, isNull);
+    expect(container.read(provider).hasMore, isTrue);
 
     await notifier.loadMore();
 
-    expect(audioOffsets, [0, 0, 10]);
+    expect(homepageRequests.last, (offset: 24, sessionId: 'audio-session'));
     expect(container.read(provider).items.map((item) => item.id), [
       'audio-first',
       'audio-second',
       'audio-third',
     ]);
     expect(container.read(provider).hasMore, isFalse);
+    expect(audioOffsets, isEmpty);
   });
 }
 
