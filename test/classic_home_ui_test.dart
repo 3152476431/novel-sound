@@ -767,9 +767,15 @@ void main() {
     );
     final selectedChip =
         _boardChipWidget(tester, '推荐榜').decoration! as BoxDecoration;
+    final selectedBounds = _boardChip(tester, '推荐榜');
     expect(_boardTextStyle(tester, '推荐榜').fontWeight, FontWeight.w700);
     expect(_boardTextStyle(tester, '推荐榜').color, palette.canvas);
     expect(selectedChip.color, palette.ink);
+    expect(selectedChip.borderRadius, BorderRadius.circular(18));
+    expect(selectedBounds.height, 36);
+    expect(selectedBounds.top - viewport.top, greaterThanOrEqualTo(6));
+    expect(viewport.bottom - selectedBounds.bottom, greaterThanOrEqualTo(6));
+    expect(selectedBounds.center.dy, closeTo(viewport.center.dy, 0.5));
     final unselectedChip =
         _boardChipWidget(tester, '完本榜').decoration! as BoxDecoration;
     expect(_boardTextStyle(tester, '完本榜').fontWeight, FontWeight.w500);
@@ -1214,6 +1220,16 @@ void main() {
         closeTo(well.center.dy, 0.5),
         reason: '$label 的胶囊应垂直居中于 48dp 热区',
       );
+      expect(
+        text.height,
+        lessThan(chip.height),
+        reason: '$label 的文字应保留胶囊上下内边距，不能被纵向拉满',
+      );
+      expect(
+        text.center.dy,
+        closeTo(chip.center.dy, 0.5),
+        reason: '$label 的文字应垂直居中于选中胶囊',
+      );
       expect(chip.height, closeTo(36, 0.01));
       expect(well.width, greaterThanOrEqualTo(48));
       expect(well.height, 48);
@@ -1644,6 +1660,16 @@ void main() {
       firstText.center.dx,
       closeTo(firstChip.center.dx, 0.5),
       reason: '2.0× 下文字仍居中于胶囊',
+    );
+    expect(
+      firstText.height,
+      lessThan(firstChip.height),
+      reason: '2.0× 下文字仍保留胶囊上下内边距',
+    );
+    expect(
+      firstText.center.dy,
+      closeTo(firstChip.center.dy, 0.5),
+      reason: '2.0× 下文字仍垂直居中于胶囊',
     );
     await tester.drag(find.text('推荐'), const Offset(-1600, 0));
     await tester.pumpAndSettle();

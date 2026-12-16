@@ -239,20 +239,24 @@ class _BoardChips extends StatelessWidget {
                                 : Colors.transparent,
                             borderRadius: BorderRadius.circular(18),
                           ),
-                          child: AnimatedDefaultTextStyle(
-                            duration: duration,
-                            curve: Curves.easeOutCubic,
-                            style: TextStyle(
-                              fontSize: 13,
-                              height: 1.2,
-                              fontWeight: index == selectedIndex
-                                  ? FontWeight.w700
-                                  : FontWeight.w500,
-                              color: index == selectedIndex
-                                  ? palette.canvas
-                                  : palette.muted,
+                          child: Center(
+                            widthFactor: 1,
+                            heightFactor: 1,
+                            child: AnimatedDefaultTextStyle(
+                              duration: duration,
+                              curve: Curves.easeOutCubic,
+                              style: TextStyle(
+                                fontSize: 13,
+                                height: 1.2,
+                                fontWeight: index == selectedIndex
+                                    ? FontWeight.w700
+                                    : FontWeight.w500,
+                                color: index == selectedIndex
+                                    ? palette.canvas
+                                    : palette.muted,
+                              ),
+                              child: Text(names[index], maxLines: 1),
                             ),
-                            child: Text(names[index], maxLines: 1),
                           ),
                         ),
                       ),
