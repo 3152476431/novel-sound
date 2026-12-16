@@ -18,7 +18,6 @@
 <p align="center">
 <a href="#-介绍">介绍</a> ·
 <a href="#-特性">特性</a> ·
-<a href="#-下载与安装">下载安装</a> ·
 <a href="#-常见问题">常见问题</a> ·
 <a href="DEVELOPMENT.md">开发文档</a> ·
 <a href="https://novel.tttq.de">官网</a>
