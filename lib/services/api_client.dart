@@ -29,6 +29,7 @@ import '../models/search_discovery.dart';
 import '../models/series_detail.dart';
 import '../models/ugc_story.dart';
 import 'app_log.dart';
+import 'audio_tone_catalog.dart';
 import 'api_response_decoder.dart';
 import 'backend_service.dart';
 import 'backend_transport.dart';
@@ -685,9 +686,11 @@ class ApiClient {
     );
     final status = response.statusCode;
     final bytes = response.bodyBytes;
-    return Isolate.run(
+    final tones = await Isolate.run(
       () => AudioToneSet.fromPayload(_decodeEnvelope(status, bytes)),
     );
+    unawaited(AudioToneCatalog.instance.recordTones(tones.ttsTones));
+    return tones;
   }
 
   /// 边听边读 subtitles for one chapter.

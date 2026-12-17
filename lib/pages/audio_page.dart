@@ -1296,7 +1296,6 @@ class _AudioPageState extends State<AudioPage> {
             onPressed: () => c._openChapter(
               c._index,
               restoreHistory: true,
-              toneId: c._toneId,
               refreshSource: true,
             ),
             style: FilledButton.styleFrom(

@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../services/app_theme.dart';
 import '../services/app_theme_style.dart';
 import '../services/audio_preferences.dart';
+import '../services/audio_tone_catalog.dart';
 import '../services/platform_capabilities.dart';
 import '../models/audio_extra.dart';
 import '../services/drama_feature_preferences.dart';
@@ -83,6 +84,7 @@ class _SettingsPageState extends State<SettingsPage> {
   void initState() {
     super.initState();
     DramaFeaturePreferences.instance.enabled.addListener(_onDramaChanged);
+    unawaited(AudioToneCatalog.instance.load());
     if (isWindowsDesktop) DesktopShellState.enterSettings();
   }
 
@@ -677,28 +679,63 @@ class _SettingsPageState extends State<SettingsPage> {
   SettingsItem _defaultVoiceItem() => SettingsItem(
     icon: CupertinoIcons.headphones,
     title: '默认音色',
-    rowBuilder: (context) => ValueListenableBuilder<DefaultListeningVoice>(
-      valueListenable: AudioPreferences.instance.defaultVoice,
-      builder: (context, value, _) => GlassSettingMenu<DefaultListeningVoice>(
-        icon: CupertinoIcons.headphones,
-        label: '默认音色',
-        value: value,
-        options: {
-          for (final voice in DefaultListeningVoice.values) voice: voice.label,
-        },
-        reduceMotion: MediaQuery.disableAnimationsOf(context),
-        onChanged: (voice) async {
-          try {
-            await AudioPreferences.instance.setDefaultVoice(voice);
-          } catch (_) {
-            if (context.mounted) {
-              ScaffoldMessenger.of(
-                context,
-              ).showSnackBar(const SnackBar(content: Text('默认音色保存失败，请重试')));
+    rowBuilder: (context) => ListenableBuilder(
+      listenable: Listenable.merge([
+        AudioPreferences.instance.defaultVoice,
+        AudioToneCatalog.instance.tones,
+      ]),
+      builder: (context, _) {
+        final preference = AudioPreferences.instance.defaultVoice.value;
+        final catalog = AudioToneCatalog.instance.tones.value;
+        final options = <String, String>{
+          '': DefaultListeningVoice.automatic.label,
+        };
+        final titles = <String, String>{};
+        final usedLabels = <String>{};
+        for (final tone in catalog) {
+          final id = tone.id.trim();
+          if (id.isEmpty || options.containsKey(id)) continue;
+          final title = tone.title.trim();
+          final base = title.isEmpty ? '音色 $id' : title;
+          final label = usedLabels.contains(base) ? '$base（$id）' : base;
+          usedLabels.add(label);
+          titles[id] = base;
+          options[id] = label;
+        }
+        final selectedId = preference.normalizedToneId;
+        if (selectedId.isNotEmpty && !options.containsKey(selectedId)) {
+          final cached = preference.normalizedTitle;
+          final base = cached.isEmpty ? '音色 $selectedId' : cached;
+          final label = usedLabels.contains(base) ? '$base（$selectedId）' : base;
+          usedLabels.add(label);
+          titles[selectedId] = base;
+          options[selectedId] = label;
+        }
+        return GlassSettingMenu<String>(
+          icon: CupertinoIcons.headphones,
+          label: '默认音色',
+          value: selectedId,
+          options: options,
+          reduceMotion: MediaQuery.disableAnimationsOf(context),
+          onChanged: (toneId) async {
+            final next = toneId.isEmpty
+                ? const DefaultVoicePreference.automatic()
+                : DefaultVoicePreference.tone(
+                    toneId: toneId,
+                    title: titles[toneId] ?? '',
+                  );
+            try {
+              await AudioPreferences.instance.setDefaultVoice(next);
+            } catch (_) {
+              if (context.mounted) {
+                ScaffoldMessenger.of(
+                  context,
+                ).showSnackBar(const SnackBar(content: Text('默认音色保存失败，请重试')));
+              }
             }
-          }
-        },
-      ),
+          },
+        );
+      },
     ),
   );
 

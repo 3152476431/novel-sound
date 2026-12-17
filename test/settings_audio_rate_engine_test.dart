@@ -1,7 +1,9 @@
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fqapp/models/audio_extra.dart';
 import 'package:fqapp/pages/settings_page.dart';
+import 'package:fqapp/services/audio_tone_catalog.dart';
 import 'package:fqapp/services/audio_preferences.dart';
 import 'package:fqapp/widgets/wenku/wenku_overlay.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -12,10 +14,12 @@ void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
     AudioPreferences.instance.resetForTest();
+    AudioToneCatalog.instance.resetForTest();
   });
 
   tearDown(() {
     AudioPreferences.instance.resetForTest();
+    AudioToneCatalog.instance.resetForTest();
     debugDefaultTargetPlatformOverride = null;
   });
 
@@ -84,6 +88,44 @@ void main() {
       }
     },
   );
+
+  testWidgets('default voice menu shows cached voices offline and saves one', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    try {
+      await tester.binding.setSurfaceSize(const Size(1280, 800));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(const MaterialApp(home: SettingsPage()));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('听书设置'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('默认音色'), findsOneWidget);
+      await tester.tap(find.text('默认音色'));
+      await tester.pumpAndSettle();
+      for (final label in ['甜美少女音', '开朗青年音', '清亮青叔音', '温柔淑女音']) {
+        expect(menuOption(label), findsOneWidget, reason: label);
+      }
+
+      final sweet = menuOption('甜美少女音');
+      await tester.ensureVisible(sweet);
+      await tester.pumpAndSettle();
+      await tester.tap(sweet);
+      await tester.pumpAndSettle();
+
+      const expected = DefaultVoicePreference.tone(toneId: '1', title: '甜美少女音');
+      expect(AudioPreferences.instance.defaultVoice.value, expected);
+      final storage = await SharedPreferences.getInstance();
+      expect(
+        storage.getString('audio_default_listening_voice'),
+        expected.toStorageValue(),
+      );
+      expect(find.text('甜美少女音'), findsOneWidget);
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
 
   // issue #129 / #170：听书高倍速的电音/金属感来自 Media3 内建的 Sonic 时伸缩，
   // 但 1.0.133 把默认换成 WSOLA 后部分设备一直「缓冲中」没有任何声音，所以默认
