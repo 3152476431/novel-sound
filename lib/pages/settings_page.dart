@@ -11,8 +11,8 @@ import '../services/app_theme.dart';
 import '../services/app_theme_style.dart';
 import '../services/audio_preferences.dart';
 import '../services/audio_tone_catalog.dart';
+import '../widgets/audio/default_voice_sheet.dart';
 import '../services/platform_capabilities.dart';
-import '../models/audio_extra.dart';
 import '../services/drama_feature_preferences.dart';
 import '../services/startup_preferences.dart';
 import '../services/desktop_platform.dart';
@@ -679,65 +679,32 @@ class _SettingsPageState extends State<SettingsPage> {
   SettingsItem _defaultVoiceItem() => SettingsItem(
     icon: CupertinoIcons.headphones,
     title: '默认音色',
-    rowBuilder: (context) => ListenableBuilder(
-      listenable: Listenable.merge([
-        AudioPreferences.instance.defaultVoice,
-        AudioToneCatalog.instance.tones,
-      ]),
-      builder: (context, _) {
-        final preference = AudioPreferences.instance.defaultVoice.value;
-        final catalog = AudioToneCatalog.instance.tones.value;
-        final options = <String, String>{
-          '': DefaultListeningVoice.automatic.label,
-        };
-        final titles = <String, String>{};
-        final usedLabels = <String>{};
-        for (final tone in catalog) {
-          final id = tone.id.trim();
-          if (id.isEmpty || options.containsKey(id)) continue;
-          final title = tone.title.trim();
-          final base = title.isEmpty ? '音色 $id' : title;
-          final label = usedLabels.contains(base) ? '$base（$id）' : base;
-          usedLabels.add(label);
-          titles[id] = base;
-          options[id] = label;
-        }
-        final selectedId = preference.normalizedToneId;
-        if (selectedId.isNotEmpty && !options.containsKey(selectedId)) {
-          final cached = preference.normalizedTitle;
-          final base = cached.isEmpty ? '音色 $selectedId' : cached;
-          final label = usedLabels.contains(base) ? '$base（$selectedId）' : base;
-          usedLabels.add(label);
-          titles[selectedId] = base;
-          options[selectedId] = label;
-        }
-        return GlassSettingMenu<String>(
-          icon: CupertinoIcons.headphones,
-          label: '默认音色',
-          value: selectedId,
-          options: options,
-          reduceMotion: MediaQuery.disableAnimationsOf(context),
-          onChanged: (toneId) async {
-            final next = toneId.isEmpty
-                ? const DefaultVoicePreference.automatic()
-                : DefaultVoicePreference.tone(
-                    toneId: toneId,
-                    title: titles[toneId] ?? '',
-                  );
-            try {
-              await AudioPreferences.instance.setDefaultVoice(next);
-            } catch (_) {
-              if (context.mounted) {
-                ScaffoldMessenger.of(
-                  context,
-                ).showSnackBar(const SnackBar(content: Text('默认音色保存失败，请重试')));
-              }
-            }
-          },
-        );
-      },
+    trailingBuilder: (context) => ListenableBuilder(
+      listenable: AudioPreferences.instance.defaultVoice,
+      builder: (context, _) => _DefaultVoiceTrailing(
+        label: AudioPreferences.instance.defaultVoice.value.label,
+      ),
     ),
+    onTap: (context, _) => unawaited(_pickDefaultVoice(context)),
   );
+
+  Future<void> _pickDefaultVoice(BuildContext context) async {
+    final current = AudioPreferences.instance.defaultVoice.value;
+    final picked = await showDefaultVoicePicker(
+      context: context,
+      selected: current,
+    );
+    if (!context.mounted || picked == null || picked == current) return;
+    try {
+      await AudioPreferences.instance.setDefaultVoice(picked);
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('默认音色保存失败，请重试')));
+      }
+    }
+  }
 
   SettingsItem _defaultRateItem() => SettingsItem(
     icon: CupertinoIcons.speedometer,
@@ -1096,6 +1063,37 @@ class _SettingsPageState extends State<SettingsPage> {
         ).showSnackBar(const SnackBar(content: Text('清空失败，请重试')));
       }
     }
+  }
+}
+
+class _DefaultVoiceTrailing extends StatelessWidget {
+  final String label;
+
+  const _DefaultVoiceTrailing({required this.label});
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = HomePalette.of(context);
+    final maxWidth = (MediaQuery.sizeOf(context).width * 0.38).clamp(
+      72.0,
+      180.0,
+    );
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: maxWidth),
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 13, color: palette.muted),
+          ),
+        ),
+        const SizedBox(width: 4),
+        Icon(LucideIcons.chevron_right, size: 18, color: palette.muted),
+      ],
+    );
   }
 }
 

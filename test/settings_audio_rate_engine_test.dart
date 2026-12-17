@@ -1,10 +1,12 @@
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter_lucide/flutter_lucide.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fqapp/models/audio_extra.dart';
 import 'package:fqapp/pages/settings_page.dart';
 import 'package:fqapp/services/audio_tone_catalog.dart';
 import 'package:fqapp/services/audio_preferences.dart';
+import 'package:fqapp/widgets/audio/default_voice_sheet.dart';
 import 'package:fqapp/widgets/wenku/wenku_overlay.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -89,7 +91,7 @@ void main() {
     },
   );
 
-  testWidgets('default voice menu shows cached voices offline and saves one', (
+  testWidgets('default voice sheet shows cached voices offline and saves one', (
     tester,
   ) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.windows;
@@ -104,11 +106,16 @@ void main() {
       expect(find.text('默认音色'), findsOneWidget);
       await tester.tap(find.text('默认音色'));
       await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('default_voice_picker')), findsOneWidget);
+      expect(find.byKey(const Key('default_voice_automatic')), findsOneWidget);
+      expect(find.text('多角色对话'), findsWidgets);
+      expect(find.text('单人音色'), findsOneWidget);
       for (final label in ['甜美少女音', '开朗青年音', '清亮青叔音', '温柔淑女音']) {
-        expect(menuOption(label), findsOneWidget, reason: label);
+        expect(find.text(label), findsOneWidget, reason: label);
       }
 
-      final sweet = menuOption('甜美少女音');
+      final sweet = find.byKey(const ValueKey('default_voice_option_1'));
       await tester.ensureVisible(sweet);
       await tester.pumpAndSettle();
       await tester.tap(sweet);
@@ -125,6 +132,95 @@ void main() {
     } finally {
       debugDefaultTargetPlatformOverride = null;
     }
+  });
+
+  testWidgets(
+    'default voice picker groups voices and keeps a saved tone missing offline',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(430, 932));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final selected = const DefaultVoicePreference.tone(
+        toneId: '999',
+        title: '旧版音色',
+      );
+      DefaultVoicePreference? picked;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: DefaultVoicePickerBody(
+              selected: selected,
+              catalog: AudioToneCatalog.instance.tones.value,
+              onSelect: (preference) => picked = preference,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('default_voice_automatic')), findsOneWidget);
+      expect(find.text('多角色对话'), findsWidgets);
+      expect(find.text('单人音色'), findsOneWidget);
+      expect(find.text('旧版音色'), findsOneWidget);
+      expect(find.text('已保存'), findsOneWidget);
+      expect(find.text('本地暂无音色详情，不可用时自动回退'), findsOneWidget);
+      expect(
+        find.byKey(const Key('default_voice_fallback_hint')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('default_voice_option_999')),
+          matching: find.byIcon(LucideIcons.check),
+        ),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(const Key('default_voice_automatic')));
+      expect(picked?.isAutomatic, isTrue);
+
+      picked = null;
+      final sweet = find.byKey(const ValueKey('default_voice_option_1'));
+      await tester.ensureVisible(sweet);
+      await tester.pumpAndSettle();
+      await tester.tap(sweet);
+      expect(
+        picked,
+        const DefaultVoicePreference.tone(toneId: '1', title: '甜美少女音'),
+      );
+    },
+  );
+
+  testWidgets('default voice grid collapses to one column for large text', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(430, 932));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MediaQuery(
+          data: const MediaQueryData(textScaler: TextScaler.linear(1.5)),
+          child: Scaffold(
+            body: SingleChildScrollView(
+              padding: const EdgeInsets.all(16),
+              child: DefaultVoicePickerBody(
+                selected: const DefaultVoicePreference.automatic(),
+                catalog: AudioToneCatalog.instance.tones.value,
+                onSelect: (_) {},
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final first = find.byKey(const ValueKey('default_voice_option_74'));
+    final second = find.byKey(const ValueKey('default_voice_option_64'));
+    expect(tester.getTopLeft(first).dx, tester.getTopLeft(second).dx);
+    expect(
+      tester.getTopLeft(second).dy,
+      greaterThan(tester.getBottomLeft(first).dy),
+    );
   });
 
   // issue #129 / #170：听书高倍速的电音/金属感来自 Media3 内建的 Sonic 时伸缩，
