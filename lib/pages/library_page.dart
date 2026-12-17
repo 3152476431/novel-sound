@@ -719,10 +719,8 @@ mixin _LibraryPageStateBase on State<LibraryPage>, WidgetsBindingObserver {
       }
     }
     books.sort((a, b) {
-      final aMissing =
-          a.title.isEmpty || a.title == '未知作品' || a.cover.isEmpty;
-      final bMissing =
-          b.title.isEmpty || b.title == '未知作品' || b.cover.isEmpty;
+      final aMissing = a.title.isEmpty || a.title == '未知作品' || a.cover.isEmpty;
+      final bMissing = b.title.isEmpty || b.title == '未知作品' || b.cover.isEmpty;
       if (aMissing == bMissing) return 0;
       return aMissing ? -1 : 1;
     });
