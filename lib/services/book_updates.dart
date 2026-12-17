@@ -31,17 +31,51 @@ Future<List<Chapter>> loadBookDirectory(
   )).expand((volume) => volume).toList(growable: false);
 }
 
-Future<int> loadBookChapterCount(
+class BookUpdateSnapshot {
+  const BookUpdateSnapshot({
+    this.chapterCount = 0,
+    this.title = '',
+    this.cover = '',
+    this.author = '',
+  });
+
+  final int chapterCount;
+  final String title;
+  final String cover;
+  final String author;
+}
+
+Future<BookUpdateSnapshot> loadBookUpdateSnapshot(
   String bookId, {
   String source = 'fanqie',
 }) async {
   if (!PluginManager.instance.usesCore(source)) {
     final plugin = PluginManager.instance.resolvePluginForItemSource(source);
-    if (plugin == null || !plugin.supportsDetail) return 0;
+    if (plugin == null || !plugin.supportsDetail) {
+      return const BookUpdateSnapshot();
+    }
     final detail = await PluginManager.instance.detail(plugin, bookId);
-    return detail.chapterCount;
+    return BookUpdateSnapshot(
+      chapterCount: detail.chapterCount,
+      title: detail.title,
+      cover: detail.coverUrl,
+      author: detail.author,
+    );
   }
-  return BookDetail.fromPayload(
+  final detail = BookDetail.fromPayload(
     await ApiClient.instance.detail(bookId),
-  ).serialCount;
+  );
+  return BookUpdateSnapshot(
+    chapterCount: detail.serialCount,
+    title: detail.title,
+    cover: detail.cover,
+    author: detail.author.name,
+  );
+}
+
+Future<int> loadBookChapterCount(
+  String bookId, {
+  String source = 'fanqie',
+}) async {
+  return (await loadBookUpdateSnapshot(bookId, source: source)).chapterCount;
 }

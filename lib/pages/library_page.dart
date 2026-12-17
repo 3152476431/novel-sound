@@ -705,6 +705,7 @@ mixin _LibraryPageStateBase on State<LibraryPage>, WidgetsBindingObserver {
   Future<void> _checkUpdates() async {
     final cache = widget.cacheStore ?? ChapterCacheStore.instance;
     // 更新检测只处理番茄小说：书旗走只读会话、本地导入没有上游目录。
+    // 把缺书名/封面的条目排在前面，让导入后尚未补全元数据的书优先补齐。
     final books = <MediaItem>[];
     for (var index = 0; index < _shelf.length; index++) {
       final item = _shelf[index].item;
@@ -717,6 +718,14 @@ mixin _LibraryPageStateBase on State<LibraryPage>, WidgetsBindingObserver {
         await Future<void>.delayed(Duration.zero);
       }
     }
+    books.sort((a, b) {
+      final aMissing =
+          a.title.isEmpty || a.title == '未知作品' || a.cover.isEmpty;
+      final bMissing =
+          b.title.isEmpty || b.title == '未知作品' || b.cover.isEmpty;
+      if (aMissing == bMissing) return 0;
+      return aMissing ? -1 : 1;
+    });
     var changed = false;
     for (var index = 0; index < books.length; index++) {
       final item = books[index];
@@ -752,9 +761,28 @@ mixin _LibraryPageStateBase on State<LibraryPage>, WidgetsBindingObserver {
             books.skip(i).take(3).map((item) async {
               final key = ShelfIdentity.contentKeyOf(item);
               try {
-                final count = widget.chapterCountLoader != null
-                    ? await widget.chapterCountLoader!(item.id)
-                    : await loadBookChapterCount(item.id, source: item.source);
+                final int count;
+                if (widget.chapterCountLoader != null) {
+                  count = await widget.chapterCountLoader!(item.id);
+                } else {
+                  final snap = await loadBookUpdateSnapshot(
+                    item.id,
+                    source: item.source,
+                  );
+                  count = snap.chapterCount;
+                  if (mounted &&
+                      (item.title.isEmpty ||
+                          item.title == '未知作品' ||
+                          item.cover.isEmpty ||
+                          item.author.isEmpty)) {
+                    await ShelfStore.instance.backfillMetadata(
+                      item,
+                      title: snap.title,
+                      cover: snap.cover,
+                      author: snap.author,
+                    );
+                  }
+                }
                 if (!mounted || count <= 0) return;
                 if (_latestChapterCounts[key] != count) changed = true;
                 _latestChapterCounts[key] = count;
