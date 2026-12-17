@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
@@ -9,6 +10,7 @@ import 'package:hive_ce/hive.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:fqapp/models/media_item.dart';
+import 'package:fqapp/models/shelf_view_state.dart';
 import 'package:fqapp/pages/detail_page.dart';
 import 'package:fqapp/pages/home_page.dart';
 import 'package:fqapp/pages/home_provider.dart';
@@ -887,6 +889,145 @@ void main() {
   });
 
   group('离线缓存扫描状态', () {
+    testWidgets('5000 本书架按需构建，干净返回复用投影/滚动/封面且真实变化失效', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(400, 800));
+      addTearDown(() async {
+        await tester.binding.setSurfaceSize(null);
+        await tester.pumpWidget(const SizedBox.shrink());
+      });
+
+      setSingleChapterPrefs({'shelfLayout': 'grid'});
+      ShelfViewStore.instance.resetForTest();
+      final cover = File('${directory.path}/shelf-cover.png')
+        ..writeAsBytesSync(base64Decode(_testCoverPng));
+      const totalBooks = 5000;
+      await tester.runAsync(() async {
+        await Hive.box<dynamic>(ShelfStore.boxName).putAll({
+          for (var index = 0; index < totalBooks; index++)
+            ShelfStore.keyFor(
+              'book',
+              'book-${index.toString().padLeft(5, '0')}',
+              source: 'shuqi',
+            ): {
+              'id': 'book-${index.toString().padLeft(5, '0')}',
+              'kind': 'book',
+              'title': '书名 ${index.toString().padLeft(5, '0')}',
+              'cover': cover.path,
+              'author': '测试作者',
+              'badge': '',
+              'ep': '120',
+              'source': 'shuqi',
+              'seriesId': null,
+              'episodeId': null,
+              'addedAt': index + 1,
+            },
+        });
+      });
+
+      final visibleProjectionBuilds = ValueNotifier<int>(0);
+      final shellIndex = ValueNotifier<int>(0);
+      addTearDown(visibleProjectionBuilds.dispose);
+      addTearDown(shellIndex.dispose);
+      final cache = _ScanCache(() async => const []);
+      await pumpReaderWidget(
+        tester,
+        MaterialApp(
+          home: ValueListenableBuilder<int>(
+            valueListenable: shellIndex,
+            builder: (context, index, child) => LazyIndexedStack(
+              index: index,
+              children: [
+                LibraryPage(
+                  shellIndex: 0,
+                  cacheStore: cache,
+                  updateCheckInterval: const Duration(days: 1),
+                  debugVisibleProjectionBuildCount: visibleProjectionBuilds,
+                ),
+                const SizedBox.expand(child: Text('其他 tab')),
+              ],
+            ),
+          ),
+        ),
+      );
+      await pumpReaderAndSettle(tester);
+      expect(ShelfStore.instance.records(), hasLength(totalBooks));
+      expect(find.byType(ShelfBookGridTile).evaluate().length, lessThan(50));
+      expect(visibleProjectionBuilds.value, lessThan(4));
+
+      final shelfScroll = find.descendant(
+        of: find.byKey(const PageStorageKey<String>('shelf-0')),
+        matching: find.byType(Scrollable),
+      );
+      final scrollable = tester.state<ScrollableState>(shelfScroll);
+      scrollable.position.jumpTo(700);
+      await tester.pump();
+      final offsetBeforeHide = scrollable.position.pixels;
+      final coverTile = find.byType(ShelfBookGridTile).first;
+      final coverImage = find.descendant(
+        of: coverTile,
+        matching: find.byType(Image),
+      );
+      final loadedCoverElement = tester.element(coverImage);
+
+      final buildsBeforeHide = visibleProjectionBuilds.value;
+      shellIndex.value = 1;
+      await pumpReaderAndSettle(tester);
+      await tester.runAsync(() async {
+        // The today-read pill does not change the 5000-book shelf projection.
+        await LibraryStore.instance.accumulateReadTime(
+          'history-only',
+          'book',
+          60,
+        );
+      });
+      await tester.pump();
+      shellIndex.value = 0;
+      await pumpReaderAndSettle(tester);
+
+      expect(visibleProjectionBuilds.value, buildsBeforeHide);
+      final restoredScrollable = tester.state<ScrollableState>(shelfScroll);
+      expect(restoredScrollable.position.pixels, offsetBeforeHide);
+      final restoredCoverImage = find.descendant(
+        of: find.byType(ShelfBookGridTile).first,
+        matching: find.byType(Image),
+      );
+      expect(tester.element(restoredCoverImage), same(loadedCoverElement));
+
+      final buildsBeforeSort = visibleProjectionBuilds.value;
+      await tester.runAsync(
+        () => ShelfViewStore.instance.setSort(ShelfSort.title),
+      );
+      await pumpReaderAndSettle(tester);
+      expect(visibleProjectionBuilds.value, buildsBeforeSort + 1);
+
+      final buildsBeforeShelfWrite = visibleProjectionBuilds.value;
+      await tester.runAsync(
+        () => ShelfStore.instance.add(_item('new-real-shelf-item')),
+      );
+      await pumpReaderAndSettle(tester);
+      expect(visibleProjectionBuilds.value, buildsBeforeShelfWrite + 1);
+
+      final buildsBeforeBulkHistory = visibleProjectionBuilds.value;
+      await tester.runAsync(
+        () => LibraryStore.instance.mergeFanqie([
+          for (var index = 0; index < totalBooks; index++)
+            {
+              'id': 'history-$index',
+              'kind': 'book',
+              'title': '批量阅读记录 $index',
+              'cover': '',
+              'author': '',
+              'time': index + 1,
+              'fanqieImported': true,
+            },
+        ]),
+      );
+      await pumpReaderAndSettle(tester);
+      expect(LibraryStore.instance.historySnapshot(), hasLength(totalBooks));
+      expect(visibleProjectionBuilds.value, buildsBeforeBulkHistory + 1);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('#527 首次挂载共用进行中的扫描且只构建一次历史快照', (tester) async {
       addTearDown(() => tester.pumpWidget(const SizedBox.shrink()));
       final pending = Completer<List<CachedBookSummary>>();
@@ -1836,9 +1977,11 @@ class _ScanCache extends ChapterCacheStore {
   _ScanCache(this.scan);
 
   final Future<List<CachedBookSummary>> Function() scan;
-
   @override
   Future<List<CachedBookSummary>> books() => scan();
+
+  @override
+  Future<CachedBook?> savedCatalogue(String bookId) async => null;
 }
 
 class _DelayedOpenCache extends MemoryChapterCache {
@@ -1860,3 +2003,6 @@ class _OpenRouteCounter extends NavigatorObserver {
     if (previousRoute != null) pushes++;
   }
 }
+
+const _testCoverPng =
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
