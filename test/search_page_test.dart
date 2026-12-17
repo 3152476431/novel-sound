@@ -157,6 +157,49 @@ void main() {
     },
   );
 
+  testWidgets(
+    'defaults to cover grid with empty preferences and persists toggle to list',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      var requests = 0;
+      Future<List<SearchTab>> loader(
+        String query, {
+        required int tabType,
+        required int offset,
+      }) async {
+        requests++;
+        return [
+          SearchTab(
+            title: '综合',
+            items: [_item('novel', '默认宫格作品', score: 9.2)],
+            hasMore: false,
+          ),
+        ];
+      }
+
+      await tester.pumpWidget(_app(loader));
+      await tester.pumpAndSettle();
+      expect(searchGridTiles, findsOneWidget);
+      expect(find.byTooltip('切换为列表视图'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('search-layout-toggle')));
+      await tester.pumpAndSettle();
+      expect(searchGridTiles, findsNothing);
+      expect(find.text('默认宫格作品'), findsOneWidget);
+      expect(requests, 1);
+      expect(
+        (await SharedPreferences.getInstance()).getBool('search_list_view'),
+        isTrue,
+      );
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(_app(loader));
+      await tester.pumpAndSettle();
+      expect(searchGridTiles, findsNothing);
+      expect(find.byTooltip('切换为封面视图'), findsOneWidget);
+    },
+  );
+
   testWidgets('cover-free list reuses results and persists on reopening', (
     tester,
   ) async {
