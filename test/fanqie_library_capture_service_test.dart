@@ -379,7 +379,7 @@ void main() {
                 },
           ).collect(BackendRequest(), (message) {
             messages.add(message);
-            if (message.contains('已完成 50/101 本') &&
+            if (message.contains('已处理 50/101 本') &&
                 !firstBatchCompleted.isCompleted) {
               firstBatchCompleted.complete();
             }
@@ -390,15 +390,15 @@ void main() {
       jobs[0].complete(_response('progress_batch', []));
       await firstBatchCompleted.future;
       expect(
-        messages.where((message) => message.contains('已完成')),
+        messages.where((message) => message.contains('已处理')),
         hasLength(1),
       );
       jobs[1].complete(_response('progress_batch', []));
       jobs[2].complete(_response('progress_batch', []));
       await future;
-      expect(messages.where((message) => message.contains('已完成')), [
-        '正在同步阅读进度（已完成 50/101 本）',
-        '正在同步阅读进度（已完成 101/101 本）',
+      expect(messages.where((message) => message.contains('已处理')), [
+        '正在同步阅读进度（已处理 50/101 本）',
+        '正在同步阅读进度（已处理 101/101 本）',
       ]);
     },
   );
@@ -461,6 +461,69 @@ void main() {
       expect(progressBatchRequests, 4);
       expect(result.stopReason, contains('用户取消'));
       expect(result.shelfCoverage!.verified, isTrue);
+    },
+  );
+
+  test(
+    'cancellation discards a progress response that arrives after stop',
+    () async {
+      const bookCount = 50;
+      final request = BackendRequest();
+      final progressStarted = Completer<void>();
+      final releaseProgress = Completer<void>();
+      final future = service(
+        loader:
+            ({
+              required cookie,
+              required resource,
+              deviceId,
+              offset = 0,
+              bookType = 0,
+              bookIds = const [],
+              folderId,
+              count,
+            }) async {
+              if (resource == 'shelf_list') {
+                return _response(resource, {
+                  'book_shelf_info_all': _books(1, bookCount),
+                  'is_all': true,
+                });
+              }
+              if (resource == 'shelf_info') {
+                return _response(resource, {
+                  'book_shelf_info': _books(1, bookCount),
+                });
+              }
+              if (resource == 'history') {
+                return _response(resource, {
+                  'data_list': [],
+                  'has_more': false,
+                });
+              }
+              if (resource == 'folder_list') {
+                return _response(resource, {'folders': [], 'has_more': false});
+              }
+              if (resource == 'progress_batch') {
+                progressStarted.complete();
+                await releaseProgress.future;
+                return _response(resource, []);
+              }
+              return _response(resource, []);
+            },
+      ).collect(request, (_) {});
+
+      await progressStarted.future;
+      request.cancel();
+      releaseProgress.complete();
+      final capture = await future;
+      expect(capture, isNotNull);
+      expect(capture!.stopReason, contains('用户取消'));
+      expect(
+        capture.sources.where(
+          (source) => source['resource'] == 'progress_batch',
+        ),
+        isEmpty,
+      );
     },
   );
 

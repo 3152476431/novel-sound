@@ -231,6 +231,7 @@ class _Collection {
           (total, job) => total + job.ids.length,
         );
         (Object, StackTrace)? failure;
+        var lastReported = 0;
         progress('正在同步阅读进度（0/$totalBooks 本）');
         Future<void> progressWorker() async {
           while (failure == null) {
@@ -246,10 +247,13 @@ class _Collection {
               );
               completedJobs++;
               completedBooks += job.ids.length;
-              if (completedJobs == 1 ||
-                  completedJobs == progressJobs.length ||
-                  completedJobs % 10 == 0) {
-                progress('正在同步阅读进度（已完成 $completedBooks/$totalBooks 本）');
+              final target =
+                  completedJobs == 1 || completedJobs == progressJobs.length
+                  ? completedBooks
+                  : completedBooks - (completedBooks % 500);
+              if (target > lastReported) {
+                lastReported = target;
+                progress('正在同步阅读进度（已处理 $completedBooks/$totalBooks 本）');
               }
             } on BackendRequestAborted catch (error, stack) {
               failure ??= (error, stack);
@@ -703,6 +707,7 @@ class _Collection {
           result['upstream_status'] == 200 &&
           payload is Map &&
           (payload['code'] == 0 || payload['code'] == '0');
+      if (request.isCancelled) throw BackendRequestAborted('已取消');
       await _add({
         ...source,
         'status': success ? 'received' : 'failed',
@@ -719,8 +724,9 @@ class _Collection {
     } on BackendRequestAborted {
       rethrow;
     } on _CaptureLimit catch (error) {
+      // Capacity was not consumed; the incomplete marker records the stop.
       if (reserved) {
-        _releaseResponse(completed: true);
+        _releaseResponse();
         reserved = false;
       }
       await _noteResponseLimit(

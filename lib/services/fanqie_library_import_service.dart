@@ -130,18 +130,18 @@ class FanqieLibraryImportService {
     if (records.length > 10000) throw const FormatException('小说超过 10000 本，未导入');
     var matched = 0;
     var unresolved = 0;
-    var completed = 0;
     final withChapter = [
       for (final record in records)
         if (record['chapterId'] != null) record,
     ];
     checkCancelled();
     if (withChapter.length > 200) {
-      // Stable chapter IDs are sufficient for the reader to restore progress.
-      // Avoid downloading thousands of full directories before a large import
-      // can be confirmed; resolve each one when the user opens that book.
+      // Stable chapter IDs are sufficient for the reader to restore progress
+      // when the current directory still contains the same chapter. Avoid
+      // downloading thousands of full directories before a large import can be
+      // confirmed; each book resolves its saved ID when opened.
       unresolved = withChapter.length;
-      progress('已保留 ${withChapter.length} 本阅读进度，打开书籍时自动定位章节');
+      progress('已保留 ${withChapter.length} 本阅读进度，打开书籍时按章节记录定位');
     } else {
       final load = directoryLoader ?? ApiClient.instance.directoryChapters;
       await ApiClient.instance.withCancellation(request, () async {
@@ -149,8 +149,22 @@ class FanqieLibraryImportService {
         // directory requests in flight and no requests for books without progress.
         const maxConcurrent = 8;
         var next = 0;
+        var completed = 0;
+        var lastReported = -1;
         (Object, StackTrace)? failure;
+        void reportProgress() {
+          final target = completed == 1 || completed == withChapter.length
+              ? completed
+              : completed - (completed % 10);
+          if (target <= lastReported) return;
+          lastReported = target;
+          progress(
+            '正在匹配阅读章节（已完成 $completed/${withChapter.length} 本，已匹配 $matched 本）',
+          );
+        }
+
         if (withChapter.isNotEmpty) {
+          lastReported = 0;
           progress('正在匹配阅读章节（已完成 0/${withChapter.length} 本）');
         }
         Future<void> worker() async {
@@ -167,13 +181,7 @@ class FanqieLibraryImportService {
                 unresolved++;
               }
               completed++;
-              if (completed == 1 ||
-                  completed == withChapter.length ||
-                  completed % 10 == 0) {
-                progress(
-                  '正在匹配阅读章节（已完成 $completed/${withChapter.length} 本，已匹配 $matched 本）',
-                );
-              }
+              reportProgress();
             } on BackendRequestAborted catch (error, stack) {
               failure ??= (error, stack);
               return;
@@ -182,13 +190,7 @@ class FanqieLibraryImportService {
               // against the current directory when this book is opened.
               unresolved++;
               completed++;
-              if (completed == 1 ||
-                  completed == withChapter.length ||
-                  completed % 10 == 0) {
-                progress(
-                  '正在匹配阅读章节（已完成 $completed/${withChapter.length} 本，已匹配 $matched 本）',
-                );
-              }
+              reportProgress();
             }
           }
         }
