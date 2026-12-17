@@ -76,18 +76,41 @@ void main() {
     final searchBar = find.byKey(const ValueKey('expanded-search-bar'));
     expect(tester.getSize(searchBar).height, HomeHero.searchBarHeight);
     expect(find.byType(ClassicSearchContentToolbar), findsOneWidget);
-    expect(find.byType(ClassicSearchResultRow), findsNWidgets(2));
-    expect(find.byType(HomeMediaCard), findsNothing);
+    expect(find.byType(HomeMediaCard), findsNWidgets(2));
+    expect(find.byType(ClassicSearchResultRow), findsNothing);
 
     await tester.tap(find.byKey(const Key('search-layout-toggle')));
     await tester.pumpAndSettle();
 
-    expect(find.byType(ClassicSearchResultRow), findsNothing);
-    expect(find.byType(HomeMediaCard), findsNWidgets(2));
+    expect(find.byType(HomeMediaCard), findsNothing);
+    expect(find.byType(ClassicSearchResultRow), findsNWidgets(2));
     expect(
       (await SharedPreferences.getInstance()).getBool('search_list_view'),
-      isFalse,
+      isTrue,
     );
+
+    // Reopening the page remembers the user's list choice.
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpWidget(
+      _host(
+        AppThemeStyle.classic,
+        SearchPage(
+          initialQuery: '测试',
+          searchLoader: _loader((query, {required tabType, required offset}) {
+            return [
+              SearchTab(
+                title: '综合',
+                items: [_item('one', '第一本'), _item('two', '第二本')],
+                hasMore: false,
+              ),
+            ];
+          }),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(ClassicSearchResultRow), findsNWidgets(2));
+    expect(find.byType(HomeMediaCard), findsNothing);
 
     await tester.tap(find.byTooltip('清空'));
     await tester.pumpAndSettle();
@@ -289,13 +312,13 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(SearchAuthorTile), findsOneWidget);
-    expect(find.byType(ClassicSearchResultRow), findsOneWidget);
+    expect(find.byType(HomeMediaCard), findsOneWidget);
     expect(find.text('代表作《剧透铠甲：传奇抗压王李昊天》'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('search-layout-toggle')));
     await tester.pumpAndSettle();
     expect(find.byType(SearchAuthorTile), findsOneWidget);
-    expect(find.byType(HomeMediaCard), findsOneWidget);
+    expect(find.byType(ClassicSearchResultRow), findsOneWidget);
 
     await tester.tap(find.byType(SearchAuthorTile));
     await tester.pumpAndSettle();
@@ -334,7 +357,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(requests, ['旧词', '新词']);
     expect(find.text('新词 作品'), findsOneWidget);
-    expect(find.byType(ClassicSearchResultRow), findsOneWidget);
+    expect(find.byType(HomeMediaCard), findsOneWidget);
 
     await store.select(AppThemeStyle.archive);
     await tester.pumpAndSettle();
@@ -349,7 +372,7 @@ void main() {
     await store.select(AppThemeStyle.classic);
     await tester.pumpAndSettle();
     expect(find.byType(ClassicSearchScopeBar), findsOneWidget);
-    expect(find.byType(ClassicSearchResultRow), findsOneWidget);
+    expect(find.byType(HomeMediaCard), findsOneWidget);
     expect(find.text('新词 作品'), findsOneWidget);
     expect(requests, ['旧词', '新词'], reason: '换样式不重发请求');
   });
@@ -683,7 +706,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('进入详情'), findsOneWidget);
 
-    await tester.tap(find.byType(ClassicSearchResultRow).first);
+    await tester.tap(find.byType(HomeMediaCard).first);
     // openBookDetail 先等偏好加载完再 push，两个 pump 才保证路由已建好。
     await tester.pump();
     await tester.pump();
@@ -720,7 +743,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('热搜作品'), findsOneWidget);
 
-    await tester.tap(find.byType(ClassicSearchResultRow).first);
+    await tester.tap(find.byType(HomeMediaCard).first);
     await tester.pump();
     await tester.pump();
     expect(find.byType(DetailPage), findsOneWidget);
@@ -904,7 +927,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(BookCollectionView), findsOneWidget);
-    expect(find.byType(SearchNovelRow), findsOneWidget);
+    expect(find.byType(SearchBookGridTile), findsOneWidget);
+    expect(find.byType(SearchNovelRow), findsNothing);
     expect(find.byType(SearchScoreFilter), findsOneWidget);
     expect(find.byType(ClassicSearchScopeBar), findsNothing);
     expect(find.byType(ClassicSearchContentToolbar), findsNothing);

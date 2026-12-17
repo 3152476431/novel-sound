@@ -257,9 +257,9 @@ class _SearchPageState extends State<SearchPage> {
   /// 经典搜索页的合并筛选面板是否展开；默认收起，避免初始页堆叠。
   bool _filtersExpanded = false;
 
-  /// Upstream search results are always `NovelRow` lists; the cover grid is
-  /// an opt-in that fqapp persists.
-  bool _listView = true;
+  /// Default to the cover grid; the compact list is an opt-in toggle that
+  /// fqapp persists across visits.
+  bool _listView = false;
 
   /// 搜索来源：false = 番茄（默认），true = 书旗。
   ///
@@ -275,7 +275,7 @@ class _SearchPageState extends State<SearchPage> {
 
   bool _layoutChosen = false;
 
-  /// 本地存档里的版式；null 表示用户从没手动选过，保持上游默认列表。
+  /// 本地存档里的版式；null 表示用户从没手动选过，保持默认封面宫格。
   bool? _savedLayout;
   Future<void> _layoutWrite = Future<void>.value();
 

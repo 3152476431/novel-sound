@@ -29,6 +29,10 @@ void main() {
   });
 
   group('result content anchor', () {
+    setUp(() {
+      SharedPreferences.setMockInitialValues({'search_list_view': true});
+    });
+
     testWidgets('classic/archive round trip keeps the work in a loaded page', (
       tester,
     ) async {
@@ -372,7 +376,7 @@ void main() {
       ]);
       await tester.pumpAndSettle();
       expect(calls, 1);
-      expect(find.byType(ClassicSearchResultRow), findsNWidgets(2));
+      expect(find.byType(HomeMediaCard), findsNWidgets(2));
       expect(find.text('作品 1'), findsOneWidget);
       expect(find.text('作品 2'), findsOneWidget);
     });
@@ -429,6 +433,7 @@ void main() {
   testWidgets('category, rating and grid view survive both style switches', (
     tester,
   ) async {
+    SharedPreferences.setMockInitialValues({'search_list_view': true});
     final store = _store(AppThemeStyle.classic);
     final requests = <(String, int, int)>[];
     await tester.pumpWidget(
