@@ -598,16 +598,19 @@ mixin _LibraryPageStateBase on State<LibraryPage>, WidgetsBindingObserver {
       return;
     }
     _cacheScanScheduled = true;
-    _afterTransition(() {
+    final binding = WidgetsBinding.instance;
+    binding.addPostFrameCallback((_) {
       _cacheScanScheduled = false;
       if (mounted && _visible && !_cacheScanComplete) unawaited(_scanCache());
     });
+    binding.ensureVisualUpdate();
   }
 
   /// Wait for transition frames without polling the event loop. An idle
   /// scheduler task retries with zero-delay timers while animations run,
   /// which can spin forever when a widget test advances its fake clock.
-  /// Bound the frame wait so a persistent animation cannot starve the scan.
+  /// Bound the frame wait so a persistent animation cannot starve the
+  /// background update sweep.
   void _afterTransition(VoidCallback callback) {
     var frames = 0;
     final binding = WidgetsBinding.instance;
