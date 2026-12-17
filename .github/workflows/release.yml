@@ -1,14 +1,14 @@
 name: Release
 
-# Rolling preview release: once a day at 16:00 UTC (00:00 Beijing time),
-# resolve the latest master commit whose Android, Windows, and Linux builds are
-# all green (allowing an unchanged platform to reuse its latest green master
-# build when none of its watched paths changed since that commit, with per-
-# platform commit provenance explicitly recorded in the release notes and
-# VALIDATION.md) and refresh the single "preview" prerelease unless preview
-# already points to that commit. Maintainers can also dispatch this workflow
-# manually: leave tag blank to force-refresh preview, or provide an existing
-# v* tag for a formal single-commit release after its tag builds finish.
+# Rolling preview release: every push to master refreshes the single
+# "preview" prerelease to that latest commit (docs-only pushes are ignored,
+# and a newer push cancels an older in-flight preview assembly). The job
+# waits for that commit's Android, Windows, and Linux builds; a platform
+# whose watched paths did not change reuses its latest green master build,
+# with per-platform commit provenance recorded in the release notes and
+# VALIDATION.md. Maintainers can also dispatch this workflow manually:
+# leave tag blank to force-refresh preview, or provide an existing v* tag
+# for a formal single-commit release after its tag builds finish.
 # Assembly first reuses a passing ios.yml push run on the same commit when
 # available, falling back to the shared workflow_call iOS build otherwise; iOS
 # failure is reported in the release notes and validation without blocking the
@@ -17,9 +17,13 @@ name: Release
 # Re-running is safe: the preview release is rebuilt from scratch.
 
 on:
-  schedule:
-    # 每天 16:00 UTC（北京时间 00:00）检查并按需刷新预览版
-    - cron: '0 16 * * *'
+  push:
+    branches: [master]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - '.github/issue-assets/**'
+      - '.github/pr-assets/**'
   workflow_dispatch:
     inputs:
       tag:
@@ -34,13 +38,13 @@ permissions:
 
 concurrency:
   group: release-${{ inputs.tag || 'preview' }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ inputs.tag == '' }}
 
 jobs:
   runs:
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 90
     outputs:
       ready: ${{ steps.runs.outputs.ready }}
       sha: ${{ steps.runs.outputs.sha }}
@@ -301,9 +305,55 @@ jobs:
                       return True
               return False
 
+
+          # On push, preview always targets the pushed (latest) commit: wait
+          # for its platform builds to finish instead of falling back to an
+          # older green commit. A platform with no run at this commit whose
+          # watched paths changed gets a grace period for its run to appear.
+          if event_name == 'push':
+              import time
+              deadline = time.time() + 75 * 60
+              appear_deadline = time.time() + 10 * 60
+              while True:
+                  pending = []
+                  for plat in ('android', 'windows', 'linux'):
+                      run = latest_runs[plat].get(latest_master_sha)
+                      if run is not None:
+                          if run.get('status') != 'completed':
+                              pending.append(plat)
+                      elif time.time() < appear_deadline and platform_paths_changed(
+                          plat, chain[1] if len(chain) > 1 else latest_master_sha,
+                          latest_master_sha,
+                      ):
+                          pending.append(plat + '(awaiting run)')
+                  if not pending:
+                      break
+                  if time.time() > deadline:
+                      print(f'::error::Timed out waiting for builds of {latest_master_sha}: {pending}')
+                      raise SystemExit(1)
+                  print(f'Waiting for {latest_master_sha[:7]} builds: {pending}')
+                  time.sleep(30)
+                  for key, workflow in workflows.items():
+                      data = gh_api(
+                          f'repos/{repo}/actions/workflows/{workflow}/runs'
+                          '?branch=master&event=push&per_page=100'
+                      )
+                      by_sha = {}
+                      for run in data.get('workflow_runs', []):
+                          if run.get('head_branch') == 'master' and run.get('event') == 'push':
+                              sha = run['head_sha']
+                              prev = by_sha.get(sha)
+                              if prev is None or (run.get('created_at', ''), run['id']) > (
+                                  prev.get('created_at', ''), prev['id'],
+                              ):
+                                  by_sha[sha] = run
+                      latest_runs[key] = by_sha
+
           required = ('android', 'windows', 'linux')
           selected = None
-          for idx, candidate_sha in enumerate(chain):
+          # Preview selection is the latest master commit only; never fall
+          # back to an older green commit.
+          for idx, candidate_sha in enumerate(chain[:1]):
               resolved = {}
               ok = True
               for plat in required:
@@ -333,10 +383,7 @@ jobs:
                       break
               if not ok:
                   continue
-              # Snap release commit to the newest build commit among the three
-              # required platforms so docs-only commits never trigger refreshes.
-              target_idx = min(resolved[p]['idx'] for p in required)
-              target_sha = chain[target_idx]
+              target_sha = candidate_sha
               ios_run = latest_runs['ios'].get(target_sha)
               ios_id = (
                   str(ios_run['id'])
@@ -370,13 +417,8 @@ jobs:
                   out.write('ready=false\n')
               raise SystemExit(0)
 
-          if selected['sha'] != latest_master_sha:
-              print(
-                  f"Latest master commit {latest_master_sha} is not a newer all-green build commit; "
-                  f"selecting {selected['sha']}."
-              )
 
-          if event_name == 'schedule':
+          if event_name == 'push':
               existing_release = gh_api(
                   f'repos/{repo}/releases/tags/preview', allow_not_found=True
               )
@@ -390,7 +432,7 @@ jobs:
               )
               if current_preview_sha == selected['sha']:
                   print(
-                      f"Preview release already points to latest green master commit {selected['sha']}; skipping."
+                      f"Preview release already points to latest master commit {selected['sha']}; skipping."
                   )
                   with open(output_path, 'a', encoding='utf-8') as out:
                       out.write('ready=false\n')
@@ -933,7 +975,7 @@ jobs:
           ls -la out
 
       - name: Publish the rolling preview release
-        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.tag == '')
+        if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.tag == '')
         env:
           IOS_AVAILABLE: ${{ steps.ios_status.outputs.available }}
         run: |
