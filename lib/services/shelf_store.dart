@@ -477,45 +477,46 @@ class ShelfStore {
   Future<int> mergeFanqie(Iterable<ShelfRecord> records) async {
     final box = _openBox;
     if (box == null) throw StateError('书架尚未初始化');
-    var changed = 0;
-    try {
-      for (final record in records) {
-        final key = keyOf(record.item);
-        final old = box.get(key);
-        final next = _recordOfRecord(record);
-        if (old is Map) {
-          next['addedAt'] = old['addedAt'];
-          if (old['pinnedAt'] != null) next['pinnedAt'] = old['pinnedAt'];
-          if (old['note'] is String && (old['note'] as String).isNotEmpty) {
-            next['note'] = old['note'];
-          }
-          final edited = _editedFields(old);
-          if (edited.isNotEmpty) {
-            next['editedFields'] = edited.toList()..sort();
-            for (final field in edited) {
-              if (old.containsKey(field)) {
-                next[field] = old[field];
-              } else {
-                next.remove(field);
-              }
-            }
-          }
-          for (final field in ['title', 'cover', 'author', 'badge', 'ep']) {
-            if (!edited.contains(field) &&
-                next[field] == '' &&
-                old[field] is String) {
+    final writes = <String, dynamic>{};
+    for (final record in records) {
+      final key = keyOf(record.item);
+      final old = writes[key] ?? box.get(key);
+      final next = _recordOfRecord(record);
+      if (old is Map) {
+        next['addedAt'] = old['addedAt'];
+        if (old['pinnedAt'] != null) next['pinnedAt'] = old['pinnedAt'];
+        if (old['note'] is String && (old['note'] as String).isNotEmpty) {
+          next['note'] = old['note'];
+        }
+        final edited = _editedFields(old);
+        if (edited.isNotEmpty) {
+          next['editedFields'] = edited.toList()..sort();
+          for (final field in edited) {
+            if (old.containsKey(field)) {
               next[field] = old[field];
+            } else {
+              next.remove(field);
             }
           }
         }
-        await box.put(key, next);
-        changed++;
+        for (final field in ['title', 'cover', 'author', 'badge', 'ep']) {
+          if (!edited.contains(field) &&
+              next[field] == '' &&
+              old[field] is String) {
+            next[field] = old[field];
+          }
+        }
       }
+      writes[key] = next;
+    }
+    if (writes.isEmpty) return 0;
+    try {
+      await box.putAll(writes);
       await box.flush();
     } finally {
       _revision.value++;
     }
-    return changed;
+    return writes.length;
   }
 
   /// One in-memory Hive batch: a user toggle after this starts wins naturally.

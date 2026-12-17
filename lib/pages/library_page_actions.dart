@@ -884,26 +884,51 @@ mixin _LibraryPageActions on _LibraryPageStateBase {
     if (tab == _cachedTabIndex) return const [];
     final category = _categoryForTab(tab);
     final view = ShelfViewStore.instance.state;
+    final entryRevision = switch (tab) {
+      1 => _historyEntriesRevision,
+      2 => _collectionEntriesRevision,
+      _ => _shelfEntriesRevision,
+    };
+    final projectionKey = (
+      tab: tab,
+      entryRevision: entryRevision,
+      view: view,
+      category: category,
+      searchQuery: _shelfSearchQuery,
+      shelfKindFilter: _shelfKindFilter,
+      collectionFilter: _collectionFilter,
+      dramaVisible: DramaFeaturePreferences.visible,
+      groupRevision: _groupChanges.value,
+      cacheScanRevision: _cacheScanRevision,
+      cacheScanComplete: _cacheScanComplete,
+    );
+    final cached = _visibleEntriesCache[tab];
+    if (cached != null && cached.key == projectionKey) {
+      return cached.entries;
+    }
+
     final facts = ShelfFilterFacts(
       cachedContentKeys: _cachedContentKeys,
       cacheScanComplete: _cacheScanComplete,
     );
     final store = ShelfGroupStore.instance;
+    late final List<_ShelfEntry> entries;
     switch (tab) {
       case 1:
-        return [
+        entries = [
           for (final entry in _browseHistory)
             if (DramaFeaturePreferences.allowsKind(entry.item.kind) &&
                 store.matchesKey(entry.contentKey, entry.author, category))
               entry,
         ];
+        break;
       case 2:
         final rows = [
           for (final entry in _collection)
             if (_collectionFilter == null || entry.kind == _collectionFilter)
               entry,
         ];
-        return ShelfProjection.apply(
+        entries = ShelfProjection.apply(
           rows,
           sort: view.sort,
           reading: view.filter,
@@ -914,8 +939,9 @@ mixin _LibraryPageActions on _LibraryPageStateBase {
           searchQuery: _shelfSearchQuery,
           groupNameOf: _groupNameForKey,
         );
+        break;
       default:
-        return ShelfProjection.apply(
+        entries = ShelfProjection.apply(
           _shelfKindFilter == null && DramaFeaturePreferences.visible
               ? _shelf
               : [
@@ -934,7 +960,16 @@ mixin _LibraryPageActions on _LibraryPageStateBase {
           searchQuery: _shelfSearchQuery,
           groupNameOf: _groupNameForKey,
         );
+        break;
     }
+    final stableEntries = List<_ShelfEntry>.unmodifiable(entries);
+    _visibleEntriesCache[tab] = _VisibleEntriesCache(
+      key: projectionKey,
+      entries: stableEntries,
+    );
+    final debugCounter = widget.debugVisibleProjectionBuildCount;
+    if (debugCounter != null) debugCounter.value++;
+    return stableEntries;
   }
 
   bool get _allSelected {
@@ -1081,11 +1116,15 @@ mixin _LibraryPageActions on _LibraryPageStateBase {
           for (final entry in _collection)
             if (!removed.contains(entry.selectionKey)) entry,
         ];
+        _collectionEntriesRevision++;
+        _invalidateVisibleEntries(2);
       } else {
         _shelf = [
           for (final entry in _shelf)
             if (!removed.contains(entry.selectionKey)) entry,
         ];
+        _shelfEntriesRevision++;
+        _invalidateVisibleEntries(0);
       }
     });
     try {
@@ -1109,6 +1148,9 @@ mixin _LibraryPageActions on _LibraryPageStateBase {
       if (mounted) {
         _showSnack('移出书架失败，请重试');
         // A failed write means the optimistic list was wrong: reload it.
+        _shelfRecordsDirty = true;
+        _shelfDirty = true;
+        _collectionDirty = true;
         _load();
       }
       return;
@@ -1141,6 +1183,9 @@ mixin _LibraryPageActions on _LibraryPageStateBase {
       if (mounted) {
         _showSnack('撤销失败，请重新添加');
         // 恢复失败意味着乐观列表可能与磁盘不一致：回真。
+        _shelfRecordsDirty = true;
+        _shelfDirty = true;
+        _collectionDirty = true;
         _load();
       }
     }
@@ -1185,6 +1230,8 @@ mixin _LibraryPageActions on _LibraryPageStateBase {
         for (final entry in _browseHistory)
           if (!removed.contains(entry.selectionKey)) entry,
       ];
+      _historyEntriesRevision++;
+      _invalidateVisibleEntries(1);
     });
     try {
       await LibraryStore.instance.removeHistoryEntries(targets);
@@ -1216,4 +1263,25 @@ mixin _LibraryPageActions on _LibraryPageStateBase {
       if (mounted) _showSnack('清空失败，请重试');
     }
   }
+}
+
+typedef _VisibleEntriesCacheKey = ({
+  int tab,
+  int entryRevision,
+  ShelfViewState view,
+  String category,
+  String searchQuery,
+  String? shelfKindFilter,
+  String? collectionFilter,
+  bool dramaVisible,
+  int groupRevision,
+  int cacheScanRevision,
+  bool cacheScanComplete,
+});
+
+final class _VisibleEntriesCache {
+  const _VisibleEntriesCache({required this.key, required this.entries});
+
+  final _VisibleEntriesCacheKey key;
+  final List<_ShelfEntry> entries;
 }
