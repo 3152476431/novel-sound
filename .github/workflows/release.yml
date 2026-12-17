@@ -994,7 +994,7 @@ jobs:
           {
             echo "## 最新预览版（滚动更新）"
             echo
-            echo "这是 master 分支最新成功构建的**预览版**，每天北京时间 00:00 自动刷新（也可手动触发），不是正式发布。正式版请看 Releases 里的 Latest。"
+            echo "这是 master 分支最新提交的**预览版**，每次推送 master 后自动刷新（也可手动触发），不是正式发布。正式版请看 Releases 里的 Latest。"
             echo
             echo "- 包含版本：$base_version（提交 \`$short_sha\`，构建于 $built_at）"
             if [ "$mixed_commits" = true ]; then
@@ -1058,14 +1058,15 @@ jobs:
           PY
           git tag -f "$RELEASE_TAG" "$SHA"
           git push -f origin "refs/tags/$RELEASE_TAG"
-          if gh release view "$RELEASE_TAG" --json id; then
-            gh release upload "$RELEASE_TAG" out/* --clobber
-          else
-            gh release create "$RELEASE_TAG" out/* \
-              --title "最新预览版（$base_version @ $short_sha）" \
-              --notes-file notes.md \
-              --prerelease
+          # Recreate the release each refresh so its published date is the
+          # refresh time, not the first creation time. The tag is kept.
+          if gh release view "$RELEASE_TAG" --json id >/dev/null 2>&1; then
+            gh release delete "$RELEASE_TAG" --yes
           fi
+          gh release create "$RELEASE_TAG" out/* \
+            --title "最新预览版（$base_version @ $short_sha）" \
+            --notes-file notes.md \
+            --prerelease
           python3 - <<'PY'
           import json, os, subprocess
           from pathlib import Path
