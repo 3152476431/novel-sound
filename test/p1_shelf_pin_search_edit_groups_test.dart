@@ -303,15 +303,21 @@ void main() {
       await pumpReaderWidget(tester, _host(const LibraryPage()));
       await pumpReaderAndSettle(tester);
 
-      // 1. Top-bar group strip switches group directly.
-      expect(find.byKey(const Key('shelf-group-strip')), findsOneWidget);
-      await tester.tap(find.byKey(Key('shelf-group-tab-$groupId')));
+      // 1. The compact group chip opens the existing group sheet.
+      expect(find.byKey(const Key('shelf-group-chip')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('shelf-group-chip')));
+      await pumpReaderAndSettle(tester);
+      await tester.tap(find.byKey(ValueKey('shelf-category-option-$groupId')));
       await pumpReaderAndSettle(tester);
       expect(find.text('青莲剑歌'), findsOneWidget);
       expect(find.text('星辰变'), findsNothing);
 
       // Switch back to All.
-      await tester.tap(find.byKey(const Key('shelf-group-tab-_all')));
+      await tester.tap(find.byKey(const Key('shelf-group-chip')));
+      await pumpReaderAndSettle(tester);
+      await tester.tap(
+        find.byKey(const ValueKey('shelf-category-option-_all')),
+      );
       await pumpReaderAndSettle(tester);
       expect(find.text('青莲剑歌'), findsOneWidget);
       expect(find.text('星辰变'), findsOneWidget);

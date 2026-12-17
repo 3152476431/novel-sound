@@ -47,6 +47,7 @@ import 'services/appearance_prewarm.dart';
 import 'services/renderer_capabilities.dart';
 import 'widgets/wenku/src/performance_preferences.dart';
 import 'services/app_style_tokens.dart';
+import 'services/classic_shelf_header_preferences.dart';
 import 'services/api_client.dart';
 import 'services/ai_reading/ai_controller.dart';
 import 'services/sync/multi_device_sync_service.dart';
@@ -266,6 +267,7 @@ Future<void> _loadLocalData() async {
     // 打不开时页面退化为「全部 / 默认版式」而不是拖住启动。
     optional(ShelfGroupStore.instance.init),
     optional(ShelfViewStore.instance.load),
+    optional(ClassicShelfHeaderPreferences.instance.load),
     // 短剧 feed 的 点赞 也是可选本地数据，与书架同一处理：开箱失败不能让
     // 启动失败，否则一个纯装饰性的集合会拖住短剧页之外的所有功能。
     optional(() async {
