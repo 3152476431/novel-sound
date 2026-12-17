@@ -62,7 +62,9 @@ Future<BookUpdateSnapshot> loadBookUpdateSnapshot(
       author: detail.author,
     );
   }
-  final detail = BookDetail.fromPayload(await ApiClient.instance.detail(bookId));
+  final detail = BookDetail.fromPayload(
+    await ApiClient.instance.detail(bookId),
+  );
   return BookUpdateSnapshot(
     chapterCount: detail.serialCount,
     title: detail.title,

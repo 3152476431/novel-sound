@@ -178,11 +178,7 @@ void main() {
   test(
     'ShelfStore.mergeFanqie preserves existing title over placeholder and backfillMetadata fills missing fields',
     () async {
-      final existing = _book(
-        '201',
-        '凡人修仙，开局看守废丹房',
-        author: '枫舟问禅',
-      );
+      final existing = _book('201', '凡人修仙，开局看守废丹房', author: '枫舟问禅');
       await ShelfStore.instance.add(existing);
 
       // Re-importing without book_detail passes placeholder '未知作品' and empty cover/author.

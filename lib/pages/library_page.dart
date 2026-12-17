@@ -571,20 +571,21 @@ mixin _LibraryPageStateBase on State<LibraryPage>, WidgetsBindingObserver {
     final cache = widget.cacheStore ?? ChapterCacheStore.instance;
     // 更新检测只处理番茄小说：书旗走只读会话、本地导入没有上游目录。
     // 把缺书名/封面的条目排在前面，让导入后尚未补全元数据的书优先补齐。
-    final books = <MediaItem>[
-      for (final entry in _shelf)
-        if (entry.item.kind == 'book' &&
-            PluginManager.instance.usesCore(entry.item.source) &&
-            !ImportedBookStore.isLocalBookId(entry.item.id))
-          entry.item,
-    ]..sort((a, b) {
-        final aMissing =
-            a.title.isEmpty || a.title == '未知作品' || a.cover.isEmpty;
-        final bMissing =
-            b.title.isEmpty || b.title == '未知作品' || b.cover.isEmpty;
-        if (aMissing == bMissing) return 0;
-        return aMissing ? -1 : 1;
-      });
+    final books =
+        <MediaItem>[
+          for (final entry in _shelf)
+            if (entry.item.kind == 'book' &&
+                PluginManager.instance.usesCore(entry.item.source) &&
+                !ImportedBookStore.isLocalBookId(entry.item.id))
+              entry.item,
+        ]..sort((a, b) {
+          final aMissing =
+              a.title.isEmpty || a.title == '未知作品' || a.cover.isEmpty;
+          final bMissing =
+              b.title.isEmpty || b.title == '未知作品' || b.cover.isEmpty;
+          if (aMissing == bMissing) return 0;
+          return aMissing ? -1 : 1;
+        });
     var changed = false;
     for (final item in books) {
       final key = ShelfIdentity.contentKeyOf(item);
