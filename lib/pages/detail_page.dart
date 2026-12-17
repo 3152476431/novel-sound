@@ -1105,7 +1105,6 @@ class _DetailPageState extends State<DetailPage> {
             child: DetailArchiveContentsHeading(
               countLabel: _directoryCountLabel,
               reversed: _catalogueReversed,
-              downloadAction: _comicDownloadAction,
               onToggleOrder: _allChapters.length < 2
                   ? null
                   : _toggleCatalogueOrder,
