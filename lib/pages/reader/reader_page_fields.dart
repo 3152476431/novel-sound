@@ -62,6 +62,29 @@ mixin _ReaderPageFields on State<ReaderPage> {
         })
       >{};
 
+  /// Decorations that arrived while a chapter-boundary animation was on
+  /// screen. Applying them re-measures the whole layout and would swallow the
+  /// animation, so they wait for `_onChapterTurnCompleted`.
+  ChapterIdeas? _pendingTurnIdeas;
+  ({
+    Set<int> ids,
+    Map<int, int> paragraphColors,
+    List<ReaderRangeUnderline> ranges,
+  })?
+  _pendingTurnUnderlines;
+
+  /// Layouts measured ahead of time (in slices) for neighbouring chapters.
+  final _preparedLayouts = <String, _PreparedChapterLayout>{};
+  _PreparedLayoutJob? _preparedLayoutJob;
+
+  /// Chapters still waiting for a sliced pre-build, nearest first.
+  final _layoutPrebuildQueue = <Chapter>[];
+  bool _prebuildStarting = false;
+
+  /// Parsed chapter bodies for the current and neighbouring chapters, so the
+  /// chapter switch does not parse the same text again.
+  final _preparedContents = <String, ({String text, ChapterContent content})>{};
+
   /// True after entering a chapter backwards. Keeps the chapter end pinned
   /// while late idea/underline data changes the page count.
   bool _keepChapterEndAnchor = false;
@@ -340,4 +363,84 @@ mixin _ReaderPageFields on State<ReaderPage> {
   bool _ideasSheetOpen = false;
 
   DateTime _desktopWheelAt = DateTime.fromMillisecondsSinceEpoch(0);
+}
+
+/// A neighbouring chapter whose layout was measured while the reader was on
+/// another chapter. The signature fields let `_prepareLayout` reject a stale
+/// entry instead of trusting the key alone.
+class _PreparedChapterLayout {
+  const _PreparedChapterLayout({
+    required this.chapterId,
+    required this.version,
+    required this.spec,
+    required this.bubblesVisible,
+    required this.contentText,
+    required this.replacement,
+    required this.replacementSignature,
+    required this.ideas,
+    required this.underlines,
+    required this.paragraphUnderlineColors,
+    required this.layout,
+  });
+
+  final String chapterId;
+  final String version;
+  final ReaderLayoutSpec spec;
+  final bool bubblesVisible;
+  final String contentText;
+  final TextReplacementResult? replacement;
+  final String replacementSignature;
+  final ChapterIdeas ideas;
+  final Set<int> underlines;
+  final Map<int, int> paragraphUnderlineColors;
+  final ReaderChapterLayout layout;
+
+  /// Builds the reusable entry from a finished slice job.
+  factory _PreparedChapterLayout.fromJob(
+    _PreparedLayoutJob job,
+    ReaderChapterLayout layout,
+  ) => _PreparedChapterLayout(
+    chapterId: job.chapterId,
+    version: job.version,
+    spec: job.spec,
+    bubblesVisible: job.bubblesVisible,
+    contentText: job.contentText,
+    replacement: job.replacement,
+    replacementSignature: job.replacementSignature,
+    ideas: job.ideas,
+    underlines: job.underlines,
+    paragraphUnderlineColors: job.paragraphUnderlineColors,
+    layout: layout,
+  );
+}
+
+/// An in-progress, slice-by-slice layout measurement of one chapter.
+class _PreparedLayoutJob {
+  _PreparedLayoutJob({
+    required this.key,
+    required this.chapterId,
+    required this.version,
+    required this.spec,
+    required this.bubblesVisible,
+    required this.contentText,
+    required this.replacement,
+    required this.replacementSignature,
+    required this.ideas,
+    required this.underlines,
+    required this.paragraphUnderlineColors,
+    required this.builder,
+  });
+
+  final String key;
+  final String chapterId;
+  final String version;
+  final ReaderLayoutSpec spec;
+  final bool bubblesVisible;
+  final String contentText;
+  final TextReplacementResult? replacement;
+  final String replacementSignature;
+  final ChapterIdeas ideas;
+  final Set<int> underlines;
+  final Map<int, int> paragraphUnderlineColors;
+  final ReaderChapterLayoutBuilder builder;
 }
