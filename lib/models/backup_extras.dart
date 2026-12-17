@@ -73,6 +73,7 @@ const Set<String> portableSettingsAllowlist = {
   'shelfFeaturedCount',
   'shelfRepeatFill',
   'classic_bookshelf_layout',
+  'classic_shelf_header_style',
   // Startup & interaction preferences.
   'startup_default_page',
   'startup_auto_open_last_read',

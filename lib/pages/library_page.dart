@@ -30,6 +30,7 @@ import '../services/chapter_cache_store.dart';
 import '../services/cached_library.dart';
 import '../services/shell_visibility.dart';
 import '../services/classic_shelf_layout.dart';
+import '../services/classic_shelf_header_preferences.dart';
 import '../services/connectivity_status.dart';
 import '../services/desktop_platform.dart';
 import '../services/imported_book_store.dart';
@@ -87,6 +88,7 @@ import 'detail_page.dart';
 import 'txt_toc_rules_page.dart';
 
 part 'library_classic_chrome.dart';
+part 'library_classic_header.dart';
 part 'library_classic_views.dart';
 part 'library_classic_widgets.dart';
 part 'library_page_actions.dart';
@@ -221,11 +223,11 @@ mixin _LibraryPageStateBase on State<LibraryPage>, WidgetsBindingObserver {
   List<double> _classicTabCentres = const [];
   List<double> _classicTabWidths = const [];
 
-  double get _classicTabGap => _tabTitles.length > 3 ? 10 : 20;
+  double get _classicTabGap => _tabTitles.length > 3 ? 2 : 10;
 
   /// The reserved width of every classic tab.
   ///
-  /// Every tab is measured with the *selected* typography (18sp), so the row
+  /// Every tab is measured with the *selected* typography (16sp), so the row
   /// keeps the same geometry whichever tab is active. Measuring with the
   /// live typography would make the active tab wider and shift every tab
   /// after it - the row would jump on every swipe.
@@ -235,7 +237,7 @@ mixin _LibraryPageStateBase on State<LibraryPage>, WidgetsBindingObserver {
       text: TextSpan(
         text: _tabTitles[index],
         style: const TextStyle(
-          fontSize: 18,
+          fontSize: 16,
           fontWeight: FontWeight.w600,
           letterSpacing: -.3,
         ),
@@ -244,8 +246,8 @@ mixin _LibraryPageStateBase on State<LibraryPage>, WidgetsBindingObserver {
       textScaler: MediaQuery.textScalerOf(context),
       maxLines: 1,
     )..layout();
-    // 4dp of padding on each side.
-    final width = painter.width + 8;
+    // 2dp of padding on each side.
+    final width = painter.width + 2;
     painter.dispose();
     return width;
   }
@@ -370,6 +372,7 @@ mixin _LibraryPageStateBase on State<LibraryPage>, WidgetsBindingObserver {
   /// 「收藏」tab 仍是视频源的独立视图。
   String? _shelfKindFilter;
   bool _shelfSearchOpen = false;
+  bool _classicFilterExpanded = false;
   String _shelfSearchQuery = '';
   final TextEditingController _shelfSearchController = TextEditingController();
   final FocusNode _shelfSearchFocusNode = FocusNode();
@@ -454,6 +457,8 @@ mixin _LibraryPageStateBase on State<LibraryPage>, WidgetsBindingObserver {
     _classicLayout = ClassicShelfLayout.instance
       ..addListener(_presentationChanged);
     unawaited(_classicLayout.load());
+    ClassicShelfHeaderPreferences.instance.addListener(_presentationChanged);
+    unawaited(ClassicShelfHeaderPreferences.instance.load());
     _groupChanges = ShelfGroupStore.instance.listenable
       ..addListener(_presentationChanged);
     _shelfDirectReader = BookOpenPreferences.instance.shelfDirectReader
@@ -980,6 +985,7 @@ mixin _LibraryPageStateBase on State<LibraryPage>, WidgetsBindingObserver {
     _shelfChanges.removeListener(_shelfChanged);
     _viewChanges.removeListener(_presentationChanged);
     _classicLayout.removeListener(_presentationChanged);
+    ClassicShelfHeaderPreferences.instance.removeListener(_presentationChanged);
     _groupChanges.removeListener(_presentationChanged);
     _shelfDirectReader.removeListener(_presentationChanged);
     _backCoordinator?.removeBlocker(_editBackBlocker);
@@ -1000,6 +1006,7 @@ class _LibraryPageState extends State<LibraryPage>
         _LibraryShelfChrome,
         _LibraryShelfViews,
         _LibraryClassicChrome,
+        _LibraryClassicHeader,
         _LibraryClassicViews {
   @override
   Widget build(BuildContext context) {
