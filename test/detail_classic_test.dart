@@ -236,10 +236,15 @@ void main() {
       expect(find.byKey(const Key('detail_download_cached')), findsOneWidget);
     });
 
-    testWidgets('漫画下载入口在底栏并打开批量选章面板', (tester) async {
+    testWidgets('漫画下载入口只在底栏并打开批量选章面板，目录区不显示批量缓存', (tester) async {
       final store = await _pumpClassic(tester, item: _item('manga'));
       addTearDown(store.dispose);
 
+      expect(
+        find.byKey(const ValueKey('comic-detail-download-button')),
+        findsNothing,
+      );
+      expect(find.text('批量缓存'), findsNothing);
       final download = find.byKey(const Key('detail_action_下载'));
       expect(download.hitTestable(), findsOneWidget);
       expect(
@@ -1131,7 +1136,7 @@ void main() {
       expect(primary.onPressed, isNotNull);
     });
 
-    testWidgets('档案漫画详情在底栏显示下载且保留书架入口', (tester) async {
+    testWidgets('档案漫画详情只在底栏显示下载且目录区不显示批量缓存', (tester) async {
       final store = await _pumpClassic(tester, item: _item('manga'));
       addTearDown(store.dispose);
       await store.select(AppThemeStyle.archive);
@@ -1140,6 +1145,11 @@ void main() {
       expect(find.byType(ClassicDetailReadBar), findsOneWidget);
       expect(find.byType(DetailArchiveDock), findsNothing);
       expect(find.byKey(const Key('detail_shelf_button')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('comic-detail-download-button')),
+        findsNothing,
+      );
+      expect(find.text('批量缓存'), findsNothing);
       final download = find.byKey(const Key('detail_action_下载'));
       expect(download.hitTestable(), findsOneWidget);
       expect(
