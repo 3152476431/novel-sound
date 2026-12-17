@@ -318,6 +318,14 @@ jobs:
                   pending = []
                   for plat in ('android', 'windows', 'linux'):
                       run = latest_runs[plat].get(latest_master_sha)
+                      if run is None:
+                          # No run at the tip (paths unchanged there): the
+                          # nearest earlier run is the one we will reuse, so
+                          # wait for it if it is still building.
+                          for sha_j in chain:
+                              if sha_j in latest_runs[plat]:
+                                  run = latest_runs[plat][sha_j]
+                                  break
                       if run is not None:
                           if run.get('status') != 'completed':
                               pending.append(plat)
@@ -410,7 +418,7 @@ jobs:
                   'Android, Windows, and Linux push builds.'
               )
               print(msg)
-              if event_name == 'workflow_dispatch':
+              if event_name in ('push', 'workflow_dispatch'):
                   print(f'::error::{msg}')
                   raise SystemExit(1)
               with open(output_path, 'a', encoding='utf-8') as out:
