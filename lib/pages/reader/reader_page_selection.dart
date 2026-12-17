@@ -893,6 +893,14 @@ extension _ReaderPageSelection on _ReaderPageState {
         mapEquals(previous.paragraphColors, paragraphColors) &&
         _sameRangeUnderlines(previous.ranges, ranges);
     if (unchanged) return;
+    if (_chapterTurnRequest != null) {
+      _pendingTurnUnderlines = (
+        ids: ids,
+        paragraphColors: paragraphColors,
+        ranges: ranges,
+      );
+      return;
+    }
     _setState(() {
       _underlines = ids;
       _paragraphUnderlineColors = paragraphColors;

@@ -1176,11 +1176,13 @@ void main() {
           return itemId == 'c1' ? _ideas() : ChapterIdeas.empty;
         },
       );
-      expect(calls, ['c1']);
+      // The reader also prefetches the neighbour's ideas for the sliced
+      // layout pre-build, so c2 is requested before it is opened.
+      expect(calls, ['c2', 'c1']);
       await openControls(tester);
       await tester.tap(find.byTooltip('下一章'));
       await pumpReaderAndSettle(tester);
-      expect(calls, ['c1', 'c2']);
+      expect(calls, ['c2', 'c1', 'c1', 'c2']);
     });
   });
 }
