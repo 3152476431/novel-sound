@@ -19,6 +19,7 @@ import 'package:fqapp/services/app_style_tokens.dart';
 import 'package:fqapp/services/book_open_preferences.dart';
 import 'package:fqapp/services/chapter_cache_store.dart';
 import 'package:fqapp/services/classic_shelf_layout.dart';
+import 'package:fqapp/services/classic_shelf_header_preferences.dart';
 import 'package:fqapp/services/library_store.dart';
 import 'package:fqapp/services/shelf_group_store.dart';
 import 'package:fqapp/services/shelf_store.dart';
@@ -165,6 +166,7 @@ void main() {
       });
       ShelfViewStore.instance.resetForTest();
       ClassicShelfLayout.instance.resetForTest();
+      ClassicShelfHeaderPreferences.instance.resetForTest();
       BookOpenPreferences.instance.resetForTest();
       directory = await Directory.systemTemp.createTemp('fqapp-classic-shelf-');
       Hive.init(directory.path);
@@ -181,10 +183,11 @@ void main() {
       await directory.delete(recursive: true);
       ClassicShelfLayout.instance.resetForTest();
       ShelfViewStore.instance.resetForTest();
+      ClassicShelfHeaderPreferences.instance.resetForTest();
     });
 
     for (final (width, scale, columns) in [
-      (360.0, 1.0, 6),
+      (360.0, 1.0, 3),
       (320.0, 1.0, 3),
       (360.0, 2.0, 3),
     ]) {
@@ -200,6 +203,10 @@ void main() {
           );
           await pumpReaderAndSettle(tester);
 
+          await tester.tap(
+            find.byKey(const Key('classic-shelf-filter-toggle')),
+          );
+          await pumpReaderAndSettle(tester);
           final chips = [
             for (final kind in [
               'all',
@@ -270,6 +277,8 @@ void main() {
         await pumpReaderWidget(tester, _app(style));
         await pumpReaderAndSettle(tester);
         const kinds = ['all', 'book', 'manga', 'video', 'manju', 'audio'];
+        await tester.tap(find.byKey(const Key('classic-shelf-filter-toggle')));
+        await pumpReaderAndSettle(tester);
         final audio = find.byKey(const Key('library-shelf-kind-audio'));
         await tester.tap(audio);
         await pumpReaderAndSettle(tester);
@@ -589,13 +598,13 @@ void main() {
               .abs(),
           lessThan(1),
         );
-        expect(find.text('今日已读0分钟'), findsOneWidget);
+        expect(find.text('今日已读0分钟'), findsNothing);
         // 手机工具栏用一个当前版式选择器替换常显的三段开关;三个选项仍然
         // 可达,点开就是原来的选择。
         final picker = find.byKey(const Key('shelf-layout-picker'));
         expect(picker, findsOneWidget);
         expect(
-          find.descendant(of: picker, matching: find.text('宫格')),
+          find.descendant(of: picker, matching: find.byType(Icon)),
           findsOneWidget,
         );
         await tester.tap(picker);
@@ -1206,11 +1215,11 @@ void main() {
       );
       expect(label.maxLines, 1);
       expect(label.overflow, TextOverflow.ellipsis);
-      expect(find.text('今日已读0分钟'), findsOneWidget);
+      expect(find.text('今日已读0分钟'), findsNothing);
       final picker = find.byKey(const Key('shelf-layout-picker'));
       expect(picker, findsOneWidget);
       expect(
-        find.descendant(of: picker, matching: find.text('宫格')),
+        find.descendant(of: picker, matching: find.byType(Icon)),
         findsOneWidget,
       );
       await tester.tap(picker);

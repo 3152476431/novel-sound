@@ -73,35 +73,38 @@ extension _ReaderPageProgress on _ReaderPageState {
     final layoutIdeas = _ideas;
     var layout = reusable
         ? _chapterLayout!
-        : ReaderChapterLayout(
-            title: _chapter.title,
-            content: _chapterContent,
-            replacement: _replacement,
-            spec: spec,
-            inlineImages: _readerSceneImages(_chapter.itemId),
-            inlineImageHeight: _readerSceneHeight,
-            illustrationScope: _illustrationScopeFor(layoutChapter),
-            paragraphBubbles: bubblesVisible ? _ideas.bubbleCounts : const {},
-            paragraphBubbleVariants: bubblesVisible
-                ? _ideas.bubbleVariants
-                : const {},
-            underlinedParagraphs: _underlines,
-            paragraphUnderlineColors: {
-              for (final entry in _paragraphUnderlineColors.entries)
-                entry.key: Color(entry.value),
-            },
-            defaultParagraphUnderlineColor:
-                _effectivePreset.selectionUnderlineColor,
-            bubbleBuilder: bubblesVisible
-                ? (paraIndex, count, variant) => _buildParagraphBubble(
-                    paraIndex,
-                    count,
-                    variant,
-                    sourceChapter: layoutChapter,
-                    sourceIdeas: layoutIdeas,
-                  )
-                : null,
-          );
+        : _takePreparedLayout(spec, bubblesVisible) ??
+              ReaderChapterLayout(
+                title: _chapter.title,
+                content: _chapterContent,
+                replacement: _replacement,
+                spec: spec,
+                inlineImages: _readerSceneImages(_chapter.itemId),
+                inlineImageHeight: _readerSceneHeight,
+                illustrationScope: _illustrationScopeFor(layoutChapter),
+                paragraphBubbles: bubblesVisible
+                    ? _ideas.bubbleCounts
+                    : const {},
+                paragraphBubbleVariants: bubblesVisible
+                    ? _ideas.bubbleVariants
+                    : const {},
+                underlinedParagraphs: _underlines,
+                paragraphUnderlineColors: {
+                  for (final entry in _paragraphUnderlineColors.entries)
+                    entry.key: Color(entry.value),
+                },
+                defaultParagraphUnderlineColor:
+                    _effectivePreset.selectionUnderlineColor,
+                bubbleBuilder: bubblesVisible
+                    ? (paraIndex, count, variant) => _buildParagraphBubble(
+                        paraIndex,
+                        count,
+                        variant,
+                        sourceChapter: layoutChapter,
+                        sourceIdeas: layoutIdeas,
+                      )
+                    : null,
+              );
     _layoutIdeasRevision = _ideasRevision;
     _layoutUnderlineRevision = _underlineRevision;
     _layoutBubblesVisible = bubblesVisible;
@@ -178,7 +181,64 @@ extension _ReaderPageProgress on _ReaderPageState {
       }
       unawaited(_persistProgress(createHistory: initialRestore));
     });
+    // Keep what we just measured: flipping back to this chapter should not
+    // measure it again. The entry carries the same inputs _takePreparedLayout
+    // validates, so a stale entry can never be used.
+    _rememberPreparedLayout(layout, spec, bubblesVisible);
     return layout;
+  }
+
+  /// Stores the layout measured for the chapter currently on screen so the
+  /// reader can come back to it without a full re-measure.
+  void _rememberPreparedLayout(
+    ReaderChapterLayout layout,
+    ReaderLayoutSpec spec,
+    bool bubblesVisible,
+  ) {
+    if (_nativeEpub) return;
+    final key = _preparedLayoutKey(_chapter, spec, bubblesVisible);
+    _preparedLayouts.remove(key);
+    _preparedLayouts[key] = _PreparedChapterLayout(
+      chapterId: _chapter.itemId,
+      version: _chapter.version,
+      spec: spec,
+      bubblesVisible: bubblesVisible,
+      contentText: _content,
+      replacement: _replacement,
+      replacementSignature: _replacementSignature(_replacement),
+      ideas: _ideas,
+      underlines: _underlines,
+      paragraphUnderlineColors: _paragraphUnderlineColors,
+      layout: layout,
+    );
+    while (_preparedLayouts.length > 3) {
+      _preparedLayouts.remove(_preparedLayouts.keys.first);
+    }
+  }
+
+  /// Takes a layout measured ahead of time for this chapter, if every input
+  /// it was built from still matches. A stale entry is dropped and the caller
+  /// falls back to measuring now.
+  ReaderChapterLayout? _takePreparedLayout(
+    ReaderLayoutSpec spec,
+    bool bubblesVisible,
+  ) {
+    if (_preparedLayouts.isEmpty) return null;
+    final key = _preparedLayoutKey(_chapter, spec, bubblesVisible);
+    final prepared = _preparedLayouts.remove(key);
+    if (prepared == null) return null;
+    if (prepared.spec != spec ||
+        prepared.contentText != _content ||
+        prepared.replacementSignature != _replacementSignature(_replacement) ||
+        !_sameChapterIdeas(prepared.ideas, _ideas) ||
+        !setEquals(prepared.underlines, _underlines) ||
+        !mapEquals(
+          prepared.paragraphUnderlineColors,
+          _paragraphUnderlineColors,
+        )) {
+      return null;
+    }
+    return prepared.layout;
   }
 
   void _onScroll() {
@@ -443,7 +503,23 @@ extension _ReaderPageProgress on _ReaderPageState {
   /// shows through. The chapter switch itself was already committed.
   void _onChapterTurnCompleted(ReaderChapterTurn turn) {
     if (!mounted || !identical(_chapterTurnRequest, turn)) return;
-    _setState(() => _chapterTurnRequest = null);
+    final pendingIdeas = _pendingTurnIdeas;
+    final pendingUnderlines = _pendingTurnUnderlines;
+    _pendingTurnIdeas = null;
+    _pendingTurnUnderlines = null;
+    _setState(() {
+      _chapterTurnRequest = null;
+      if (pendingIdeas != null) {
+        _ideas = pendingIdeas;
+        ++_ideasRevision;
+      }
+      if (pendingUnderlines != null) {
+        _underlines = pendingUnderlines.ids;
+        _paragraphUnderlineColors = pendingUnderlines.paragraphColors;
+        _rangeUnderlines = pendingUnderlines.ranges;
+        ++_underlineRevision;
+      }
+    });
   }
 
   Future<void> _maybeAiPrefetch() async {

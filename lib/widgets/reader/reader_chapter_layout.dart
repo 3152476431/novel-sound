@@ -560,6 +560,306 @@ class ReaderSourceProjectionBlock {
   int get displayEnd => displayStart + displayText.length;
 }
 
+/// Resumable counterpart of the [ReaderChapterLayout] factory.
+///
+/// The synchronous factory measures every paragraph in one go, which is where
+/// the reader spends its frame budget when a chapter changes. This builder
+/// runs the same steps in the same order, but [step] stops after a caller
+/// chosen number of source elements so the work can be spread over frames.
+class ReaderChapterLayoutBuilder {
+  ReaderChapterLayoutBuilder({
+    required this.title,
+    required ChapterContent content,
+    required this.spec,
+    this.replacement,
+    this.illustrationScope,
+    this.paragraphBubbles = const {},
+    this.paragraphBubbleVariants = const {},
+    this.underlinedParagraphs = const {},
+    this.paragraphUnderlineColors = const {},
+    this.defaultParagraphUnderlineColor,
+    this.inlineImages = const {},
+    this.inlineImageHeight = .65,
+    this.bubbleBuilder,
+  }) {
+    final source = replacement?.source ?? content;
+    final body = spec.preferences.style.flag('_removeSameTitle', true)
+        ? source.withoutLeadingTitle(title)
+        : source;
+    _sourceIndices = {
+      for (var i = 0; i < source.blocks.length; i++) source.blocks[i]: i,
+    };
+    _legacyText = [
+      if (title.isNotEmpty) title,
+      ...splitChapterParagraphs(body.legacyText),
+    ].join('\n');
+    final effectiveTitle = replacement?.displayTitle ?? title;
+    _elements = [ChapterParagraph(title), ...body.blocks];
+    _display = [
+      for (var i = 0; i < _elements.length; i++)
+        i == 0
+            ? ChapterParagraph(effectiveTitle)
+            : (_sourceIndices[_elements[i]] == null
+                  ? _elements[i]
+                  : replacement
+                            ?.content
+                            .blocks[_sourceIndices[_elements[i]]!] ??
+                        _elements[i]),
+    ];
+    final ruleContexts = <int, ({String text, int start})>{
+      0: (text: effectiveTitle, start: 0),
+    };
+    var ruleCursor = 0;
+    var groupStart = 0;
+    final groupIndices = <int>[];
+    final groupTexts = <String>[];
+    void flushRuleContext() {
+      final context = (text: groupTexts.join('\n'), start: groupStart);
+      for (final index in groupIndices) {
+        ruleContexts[index] = context;
+      }
+      groupIndices.clear();
+      groupTexts.clear();
+    }
+
+    for (var i = 0; i < _elements.length; i++) {
+      if (i > 0 && _display[i] is ChapterParagraph) {
+        if (groupIndices.isEmpty) groupStart = ruleCursor;
+        groupIndices.add(i);
+        groupTexts.add(_display[i].readerText);
+      } else {
+        flushRuleContext();
+      }
+      ruleCursor +=
+          _display[i].readerText.length + (i == 0 && title.isEmpty ? 0 : 1);
+    }
+    flushRuleContext();
+    _ruleContexts = ruleContexts;
+  }
+
+  final String title;
+  final ReaderLayoutSpec spec;
+  final TextReplacementResult? replacement;
+  final ChapterIllustrationScope? illustrationScope;
+  final Map<int, int> paragraphBubbles;
+  final Map<int, ParagraphBubbleVariant> paragraphBubbleVariants;
+  final Set<int> underlinedParagraphs;
+  final Map<int, Color> paragraphUnderlineColors;
+  final Color? defaultParagraphUnderlineColor;
+  final Map<int, List<ChapterImage>> inlineImages;
+  final double inlineImageHeight;
+  final Widget Function(
+    int paraIndex,
+    int count,
+    ParagraphBubbleVariant variant,
+  )?
+  bubbleBuilder;
+
+  late final Map<ChapterBlock, int> _sourceIndices;
+  final List<_SourceBlock> _sourceBlocks = <_SourceBlock>[];
+  late final String _legacyText;
+  late final List<ChapterBlock> _elements;
+  late final List<ChapterBlock> _display;
+  late final Map<int, ({String text, int start})> _ruleContexts;
+
+  final List<ReaderContentBlock> _blocks = <ReaderContentBlock>[];
+  int _elementIndex = 0;
+  int _sourceOffset = 0;
+  int _offset = 0;
+  int _legacyCursor = 0;
+  double _top = 0.0;
+  int _generatedTextLength = 0;
+  int _paragraphIndex = 0;
+  ReaderChapterLayout? _result;
+
+  bool get isDone => _result != null;
+
+  /// 0..1 progress through the source elements.
+  double get progress =>
+      _elements.isEmpty ? 1 : _elementIndex / _elements.length;
+
+  ReaderChapterLayout? get result => _result;
+
+  void measureAll() {
+    while (!step(maxElements: 1 << 30)) {
+      // Keep running until the whole chapter is measured.
+    }
+  }
+
+  /// Measures at most [maxElements] source elements.
+  ///
+  /// Returns true once the layout is complete and [result] is available.
+  bool step({int maxElements = 4}) {
+    if (_result != null) return true;
+    final end = math.min(_elements.length, _elementIndex + maxElements);
+    for (; _elementIndex < end; _elementIndex++) {
+      final elementIndex = _elementIndex;
+      final element = _elements[elementIndex];
+      final sourceText = element.readerText;
+      final originalIndex = _sourceIndices[element];
+      final transformed = elementIndex == 0
+          ? _display[0]
+          : (originalIndex == null
+                ? element
+                : replacement?.content.blocks[originalIndex] ?? element);
+      final text = transformed.readerText;
+      _sourceBlocks.add(
+        _SourceBlock(
+          _sourceOffset,
+          sourceText,
+          _offset,
+          text.length,
+          elementIndex == 0
+              ? replacement?.titleMap
+              : (originalIndex == null
+                    ? null
+                    : replacement?.paragraphMaps[originalIndex]),
+          originalIndex,
+        ),
+      );
+      _sourceOffset +=
+          sourceText.length + (elementIndex == 0 && sourceText.isEmpty ? 0 : 1);
+      var legacyStart = _legacyCursor;
+      if (element is ChapterParagraph) {
+        if (_legacyText.startsWith(sourceText, _legacyCursor)) {
+          legacyStart = _legacyCursor;
+        } else {
+          final found = _legacyText.indexOf(sourceText, _legacyCursor);
+          if (found >= 0) legacyStart = found;
+        }
+        _legacyCursor = (legacyStart + sourceText.length).clamp(
+          0,
+          _legacyText.length,
+        );
+      }
+      final paraIndex = element is ChapterParagraph ? element.paraIndex : null;
+      final startMs = element is ChapterParagraph ? element.startMs : null;
+      final blkSpans = element is ChapterParagraph
+          ? element.blkSpans
+          : const <ChapterBlkSpan>[];
+      final bubbleCount = paraIndex == null
+          ? null
+          : paragraphBubbles[paraIndex];
+      final bubbleVariant = paraIndex == null
+          ? ParagraphBubbleVariant.plain
+          : paragraphBubbleVariants[paraIndex] ?? ParagraphBubbleVariant.plain;
+      final bubble = bubbleCount == null || bubbleBuilder == null
+          ? null
+          : bubbleBuilder!(paraIndex!, bubbleCount, bubbleVariant);
+      final blockIndex = _blocks.length;
+      // The title is block 0 and is not an editable paragraph, so the ordinal
+      // used for identity starts at the first body paragraph. The title itself
+      // must not take a textId: its ordinal fallback would be -(-1 + 1) = 0,
+      // colliding with an upstream idx="0" on the first body paragraph.
+      final textId = element is ChapterParagraph && elementIndex > 0
+          ? paragraphUnderlineId(
+              paraIndex: paraIndex,
+              blockIndex: elementIndex - 1,
+            )
+          : null;
+      final underlined =
+          textId != null && underlinedParagraphs.contains(textId);
+      final underlineColor = underlined
+          ? paragraphUnderlineColors[textId] ?? defaultParagraphUnderlineColor
+          : null;
+      final block = element is ChapterImage
+          ? ReaderChapterLayout._measureImage(
+              element,
+              index: blockIndex,
+              start: _offset,
+              legacyStart: legacyStart,
+              top: _top,
+              spec: spec,
+              illustrationScope: illustrationScope,
+            )
+          : element is ChapterTableBlock
+          ? _measureTable(
+              element,
+              index: blockIndex,
+              start: _offset,
+              legacyStart: legacyStart,
+              top: _top,
+              spec: spec,
+            )
+          : element is ChapterCodeBlock
+          ? _measureCode(
+              element,
+              index: blockIndex,
+              start: _offset,
+              legacyStart: legacyStart,
+              top: _top,
+              spec: spec,
+            )
+          : ReaderChapterLayout._measureBlock(
+              text,
+              documentText: _ruleContexts[elementIndex]?.text ?? text,
+              ruleContextStart: _ruleContexts[elementIndex] == null
+                  ? _offset
+                  : _ruleContexts[elementIndex]!.start + _generatedTextLength,
+              index: blockIndex,
+              start: _offset,
+              legacyStart: legacyStart,
+              top: _top,
+              spec: spec,
+              paraIndex: paraIndex,
+              textId: textId,
+              startMs: startMs,
+              blkSpans: blkSpans,
+              bubbleCount: bubbleCount,
+              bubbleVariant: bubbleVariant,
+              bubble: bubble,
+              underlined: underlined,
+              underlineColor: underlineColor,
+            );
+      _blocks.add(block);
+      // An absent title contributes neither text nor a leading newline.
+      _offset += text.length + (block.isTitle && text.isEmpty ? 0 : 1);
+      if (block.lines.isNotEmpty) {
+        _top += block.height + spec.spacingAfter(block);
+      }
+      // Paragraph actions count every body element except source images.
+      // Generated images affect layout only, never source indices or identities.
+      if (elementIndex > 0 && element is! ChapterImage) {
+        for (final image
+            in inlineImages[_paragraphIndex] ?? const <ChapterImage>[]) {
+          final illustration = ReaderChapterLayout._measureImage(
+            image,
+            index: _blocks.length,
+            start: _offset,
+            legacyStart: (legacyStart + sourceText.length).clamp(
+              0,
+              _legacyText.length,
+            ),
+            top: _top,
+            spec: spec,
+            heightFraction: inlineImageHeight,
+            illustrationScope: illustrationScope,
+          );
+          _blocks.add(illustration);
+          final length = illustration.text.length + 1;
+          _offset += length;
+          _generatedTextLength += length;
+          _top += illustration.height + spec.spacingAfter(illustration);
+        }
+        _paragraphIndex++;
+      }
+    }
+    if (_elementIndex < _elements.length) return false;
+    final pages = ReaderChapterLayout._paginate(_blocks, spec);
+    _result = ReaderChapterLayout._(
+      spec,
+      List.unmodifiable(_blocks),
+      List.unmodifiable(pages),
+      math.max(0, _offset - 1),
+      _top,
+      _legacyText.length,
+      List.unmodifiable(_sourceBlocks),
+      math.max(0, _sourceOffset - 1),
+    );
+    return true;
+  }
+}
+
 class ReaderChapterLayout {
   final ReaderLayoutSpec spec;
   final List<ReaderContentBlock> blocks;
@@ -631,222 +931,23 @@ class ReaderChapterLayout {
     Widget Function(int paraIndex, int count, ParagraphBubbleVariant variant)?
     bubbleBuilder,
   }) {
-    final source = replacement?.source ?? content;
-    final body = spec.preferences.style.flag('_removeSameTitle', true)
-        ? source.withoutLeadingTitle(title)
-        : source;
-    final sourceIndices = {
-      for (var i = 0; i < source.blocks.length; i++) source.blocks[i]: i,
-    };
-    final sourceBlocks = <_SourceBlock>[];
-    var sourceOffset = 0;
-    final legacyText = [
-      if (title.isNotEmpty) title,
-      ...splitChapterParagraphs(body.legacyText),
-    ].join('\n');
-    final effectiveTitle = replacement?.displayTitle ?? title;
-    final elements = [ChapterParagraph(title), ...body.blocks];
-    final display = [
-      for (var i = 0; i < elements.length; i++)
-        i == 0
-            ? ChapterParagraph(effectiveTitle)
-            : (sourceIndices[elements[i]] == null
-                  ? elements[i]
-                  : replacement?.content.blocks[sourceIndices[elements[i]]!] ??
-                        elements[i]),
-    ];
-    final ruleContexts = <int, ({String text, int start})>{
-      0: (text: effectiveTitle, start: 0),
-    };
-    var ruleCursor = 0;
-    var groupStart = 0;
-    final groupIndices = <int>[];
-    final groupTexts = <String>[];
-    void flushRuleContext() {
-      final context = (text: groupTexts.join('\n'), start: groupStart);
-      for (final index in groupIndices) {
-        ruleContexts[index] = context;
-      }
-      groupIndices.clear();
-      groupTexts.clear();
-    }
-
-    for (var i = 0; i < elements.length; i++) {
-      if (i > 0 && display[i] is ChapterParagraph) {
-        if (groupIndices.isEmpty) groupStart = ruleCursor;
-        groupIndices.add(i);
-        groupTexts.add(display[i].readerText);
-      } else {
-        flushRuleContext();
-      }
-      ruleCursor +=
-          display[i].readerText.length + (i == 0 && title.isEmpty ? 0 : 1);
-    }
-    flushRuleContext();
-    final blocks = <ReaderContentBlock>[];
-    var offset = 0;
-    var legacyCursor = 0;
-    var top = 0.0;
-    var generatedTextLength = 0;
-    var paragraphIndex = 0;
-    for (var elementIndex = 0; elementIndex < elements.length; elementIndex++) {
-      final element = elements[elementIndex];
-      final sourceText = element.readerText;
-      final originalIndex = sourceIndices[element];
-      final transformed = elementIndex == 0
-          ? display[0]
-          : (originalIndex == null
-                ? element
-                : replacement?.content.blocks[originalIndex] ?? element);
-      final text = transformed.readerText;
-      sourceBlocks.add(
-        _SourceBlock(
-          sourceOffset,
-          sourceText,
-          offset,
-          text.length,
-          elementIndex == 0
-              ? replacement?.titleMap
-              : (originalIndex == null
-                    ? null
-                    : replacement?.paragraphMaps[originalIndex]),
-          originalIndex,
-        ),
-      );
-      sourceOffset +=
-          sourceText.length + (elementIndex == 0 && sourceText.isEmpty ? 0 : 1);
-      var legacyStart = legacyCursor;
-      if (element is ChapterParagraph) {
-        final found = legacyText.indexOf(sourceText, legacyCursor);
-        if (found >= 0) legacyStart = found;
-        legacyCursor = (legacyStart + sourceText.length).clamp(
-          0,
-          legacyText.length,
-        );
-      }
-      final paraIndex = element is ChapterParagraph ? element.paraIndex : null;
-      final startMs = element is ChapterParagraph ? element.startMs : null;
-      final blkSpans = element is ChapterParagraph
-          ? element.blkSpans
-          : const <ChapterBlkSpan>[];
-      final bubbleCount = paraIndex == null
-          ? null
-          : paragraphBubbles[paraIndex];
-      final bubbleVariant = paraIndex == null
-          ? ParagraphBubbleVariant.plain
-          : paragraphBubbleVariants[paraIndex] ?? ParagraphBubbleVariant.plain;
-      final bubble = bubbleCount == null || bubbleBuilder == null
-          ? null
-          : bubbleBuilder(paraIndex!, bubbleCount, bubbleVariant);
-      final blockIndex = blocks.length;
-      // The title is block 0 and is not an editable paragraph, so the ordinal
-      // used for identity starts at the first body paragraph. The title itself
-      // must not take a textId: its ordinal fallback would be -(-1 + 1) = 0,
-      // colliding with an upstream idx="0" on the first body paragraph.
-      final textId = element is ChapterParagraph && elementIndex > 0
-          ? paragraphUnderlineId(
-              paraIndex: paraIndex,
-              blockIndex: elementIndex - 1,
-            )
-          : null;
-      final underlined =
-          textId != null && underlinedParagraphs.contains(textId);
-      final underlineColor = underlined
-          ? paragraphUnderlineColors[textId] ?? defaultParagraphUnderlineColor
-          : null;
-      final block = element is ChapterImage
-          ? _measureImage(
-              element,
-              index: blockIndex,
-              start: offset,
-              legacyStart: legacyStart,
-              top: top,
-              spec: spec,
-              illustrationScope: illustrationScope,
-            )
-          : element is ChapterTableBlock
-          ? _measureTable(
-              element,
-              index: blockIndex,
-              start: offset,
-              legacyStart: legacyStart,
-              top: top,
-              spec: spec,
-            )
-          : element is ChapterCodeBlock
-          ? _measureCode(
-              element,
-              index: blockIndex,
-              start: offset,
-              legacyStart: legacyStart,
-              top: top,
-              spec: spec,
-            )
-          : _measureBlock(
-              text,
-              documentText: ruleContexts[elementIndex]?.text ?? text,
-              ruleContextStart: ruleContexts[elementIndex] == null
-                  ? offset
-                  : ruleContexts[elementIndex]!.start + generatedTextLength,
-              index: blockIndex,
-              start: offset,
-              legacyStart: legacyStart,
-              top: top,
-              spec: spec,
-              paraIndex: paraIndex,
-              textId: textId,
-              startMs: startMs,
-              blkSpans: blkSpans,
-              bubbleCount: bubbleCount,
-              bubbleVariant: bubbleVariant,
-              bubble: bubble,
-              underlined: underlined,
-              underlineColor: underlineColor,
-            );
-      blocks.add(block);
-      // An absent title contributes neither text nor a leading newline.
-      offset += text.length + (block.isTitle && text.isEmpty ? 0 : 1);
-      if (block.lines.isNotEmpty) {
-        top += block.height + spec.spacingAfter(block);
-      }
-      // Paragraph actions count every body element except source images.
-      // Generated images affect layout only, never source indices or identities.
-      if (elementIndex > 0 && element is! ChapterImage) {
-        for (final image
-            in inlineImages[paragraphIndex] ?? const <ChapterImage>[]) {
-          final illustration = _measureImage(
-            image,
-            index: blocks.length,
-            start: offset,
-            legacyStart: (legacyStart + sourceText.length).clamp(
-              0,
-              legacyText.length,
-            ),
-            top: top,
-            spec: spec,
-            heightFraction: inlineImageHeight,
-            illustrationScope: illustrationScope,
-          );
-          blocks.add(illustration);
-          final length = illustration.text.length + 1;
-          offset += length;
-          generatedTextLength += length;
-          top += illustration.height + spec.spacingAfter(illustration);
-        }
-        paragraphIndex++;
-      }
-    }
-    final pages = _paginate(blocks, spec);
-    return ReaderChapterLayout._(
-      spec,
-      List.unmodifiable(blocks),
-      List.unmodifiable(pages),
-      math.max(0, offset - 1),
-      top,
-      legacyText.length,
-      List.unmodifiable(sourceBlocks),
-      math.max(0, sourceOffset - 1),
+    final builder = ReaderChapterLayoutBuilder(
+      title: title,
+      content: content,
+      spec: spec,
+      replacement: replacement,
+      illustrationScope: illustrationScope,
+      paragraphBubbles: paragraphBubbles,
+      paragraphBubbleVariants: paragraphBubbleVariants,
+      underlinedParagraphs: underlinedParagraphs,
+      paragraphUnderlineColors: paragraphUnderlineColors,
+      defaultParagraphUnderlineColor: defaultParagraphUnderlineColor,
+      inlineImages: inlineImages,
+      inlineImageHeight: inlineImageHeight,
+      bubbleBuilder: bubbleBuilder,
     );
+    builder.measureAll();
+    return builder.result!;
   }
 
   Map<int, List<(int, int)>> _dialogueRangesByBlock() {

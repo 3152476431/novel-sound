@@ -31,6 +31,7 @@ IconData settingsPresentationIcon(String title, IconData fallback) =>
       '恢复内置核心' => LucideIcons.rotate_ccw,
       '主题切换动画' => LucideIcons.droplet,
       '平板模式' => LucideIcons.tablet,
+      '书架顶部样式' => LucideIcons.panels_top_left,
       '默认音色' => LucideIcons.headphones,
       '默认倍速' => LucideIcons.gauge,
       '振动反馈' => LucideIcons.vibrate,

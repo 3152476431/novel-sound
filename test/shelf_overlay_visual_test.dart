@@ -13,6 +13,7 @@ import 'package:fqapp/pages/library_page.dart';
 import 'package:fqapp/services/app_theme.dart';
 import 'package:fqapp/services/app_theme_style.dart';
 import 'package:fqapp/services/classic_shelf_layout.dart';
+import 'package:fqapp/services/classic_shelf_header_preferences.dart';
 import 'package:fqapp/services/library_store.dart';
 import 'package:fqapp/services/shelf_group_store.dart';
 import 'package:fqapp/services/shelf_store.dart';
@@ -81,6 +82,7 @@ void main() {
     setSingleChapterPrefs({'shelfLayout': 'list'});
     ShelfViewStore.instance.resetForTest();
     ClassicShelfLayout.instance.resetForTest();
+    ClassicShelfHeaderPreferences.instance.resetForTest();
     directory = await Directory.systemTemp.createTemp('shelf-overlay-visual-');
     Hive.init(directory.path);
     await LibraryStore.instance.init();
@@ -115,6 +117,7 @@ void main() {
     await Hive.close();
     await directory.delete(recursive: true);
     ClassicShelfLayout.instance.resetForTest();
+    ClassicShelfHeaderPreferences.instance.resetForTest();
     ShelfViewStore.instance.resetForTest();
   });
 
@@ -122,7 +125,9 @@ void main() {
     WidgetTester tester, {
     required bool classic,
     required bool dark,
+    ClassicShelfHeaderStyle headerStyle = ClassicShelfHeaderStyle.minimal,
   }) async {
+    await ClassicShelfHeaderPreferences.instance.setStyle(headerStyle);
     await tester.binding.setSurfaceSize(const Size(390, 844));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     addTearDown(() => tester.pumpWidget(const SizedBox.shrink()));
@@ -306,5 +311,32 @@ void main() {
       expect(tester.takeException(), isNull);
       await _capture(tester, 'classic-assign-$appearance');
     });
+  }
+
+  for (final style in ClassicShelfHeaderStyle.values) {
+    for (final dark in [false, true]) {
+      final appearance = dark ? 'dark' : 'light';
+      testWidgets(
+        'classic shelf header ${style.storageValue} ($appearance) renders',
+        (tester) async {
+          await pumpShelf(
+            tester,
+            classic: true,
+            dark: dark,
+            headerStyle: style,
+          );
+          expect(find.byKey(const Key('library-tabs')), findsOneWidget);
+          expect(
+            find.byKey(const Key('shelf-in-search-toggle')),
+            findsOneWidget,
+          );
+          expect(tester.takeException(), isNull);
+          await _capture(
+            tester,
+            'classic-shelf-header-${style.storageValue}-$appearance',
+          );
+        },
+      );
+    }
   }
 }

@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../services/app_theme.dart';
 import '../services/app_theme_style.dart';
+import '../services/app_style_tokens.dart';
 import '../services/audio_preferences.dart';
 import '../services/audio_tone_catalog.dart';
 import '../widgets/audio/default_voice_sheet.dart';
@@ -20,6 +21,7 @@ import '../services/linux_platform.dart' show isLinuxDesktop;
 import '../services/player_layout_preferences.dart';
 import '../services/player_preferences.dart';
 import '../services/book_open_preferences.dart';
+import '../services/classic_shelf_header_preferences.dart';
 import '../services/boss_key_preferences.dart';
 import '../services/playback_hotkey_preferences.dart';
 import '../services/drama_mute_preferences.dart';
@@ -85,6 +87,7 @@ class _SettingsPageState extends State<SettingsPage> {
     super.initState();
     DramaFeaturePreferences.instance.enabled.addListener(_onDramaChanged);
     unawaited(AudioToneCatalog.instance.load());
+    unawaited(ClassicShelfHeaderPreferences.instance.load());
     if (isWindowsDesktop) DesktopShellState.enterSettings();
   }
 
@@ -176,6 +179,7 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
           ),
           _themeTransitionItem(),
+          if (!AppStyleTokens.of(context).isArchive) _shelfHeaderStyleItem(),
           if (!isMediaDesktop) _tabletModeItem(),
           if (isDarkAppearance(
             systemBrightness: MediaQuery.platformBrightnessOf(context),
@@ -580,6 +584,45 @@ class _SettingsPageState extends State<SettingsPage> {
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(const SnackBar(content: Text('外观已更新，但未能保存')));
+      }
+    }
+  }
+
+  SettingsItem _shelfHeaderStyleItem() => SettingsItem(
+    icon: LucideIcons.panels_top_left,
+    title: '书架顶部样式',
+    rowBuilder: (context) => ListenableBuilder(
+      listenable: ClassicShelfHeaderPreferences.instance,
+      builder: (context, _) {
+        final store = ClassicShelfHeaderPreferences.instance;
+        return GlassSettingMenu<ClassicShelfHeaderStyle>(
+          key: const ValueKey('settings-shelf-header-style'),
+          icon: LucideIcons.panels_top_left,
+          label: '书架顶部样式',
+          value: store.value,
+          valueLabel: store.value.shortLabel,
+          options: {
+            for (final style in ClassicShelfHeaderStyle.values)
+              style: style.label,
+          },
+          reduceMotion: MediaQuery.disableAnimationsOf(context),
+          onChanged: (style) => _setShelfHeaderStyle(context, style),
+        );
+      },
+    ),
+  );
+
+  Future<void> _setShelfHeaderStyle(
+    BuildContext context,
+    ClassicShelfHeaderStyle style,
+  ) async {
+    try {
+      await ClassicShelfHeaderPreferences.instance.setStyle(style);
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('未能保存书架顶部样式，已恢复原设置')));
       }
     }
   }
