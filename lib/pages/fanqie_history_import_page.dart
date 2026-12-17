@@ -641,7 +641,7 @@ class _FanqieHistoryImportPageState extends State<FanqieHistoryImportPage> {
           ),
         Text(
           '已保存 ${capture.parts.length} 个分卷，失败 ${capture.failed} 条记录。'
-          '记录数量不是书籍数量。',
+          '响应数量不是书籍数量。',
           style: muted.copyWith(fontSize: 12),
         ),
         for (final group in _captureSummary(capture).entries)
