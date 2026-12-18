@@ -2443,7 +2443,17 @@ class _DetailPageState extends State<DetailPage> {
         ),
         loader:
             widget.chapterLoader ??
-            (chapter) => ApiClient.instance.contentText(chapter.itemId),
+            (chapter) async {
+              // Same illustrated chapter source as the reader. The legacy
+              // plain-text route can answer HTTP 200 with an empty body, which
+              // made whole-book downloads save 0 chapters; never fall back to
+              // it here, so a failure reports its real cause instead.
+              final content = await ApiClient.instance.chapterContent(
+                chapter.itemId,
+                allowPlainTextFallback: false,
+              );
+              return content.toCacheText();
+            },
         startIndex: startIndex,
         count: count,
         readingOrder: ordered,
